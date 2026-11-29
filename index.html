@@ -98,16 +98,16 @@
 <body>
 <canvas id="c" aria-label="3D-Welt der Follower-Stadt"></canvas>
 <div id="hud" class="ui">
-  <div class="pill">CITIZENS <b>78</b></div>
+  <div class="pill">CITIZENS <b>79</b></div>
   <div class="pill">MAYORS <b>2</b></div>
-  <div class="pill">CITY FUND <b>4K</b></div>
-  <div class="pill mayor">👑 @coco.fi13 <b>400K</b></div>
-  <div class="pill mayor">👑 @yourfav_lan12 <b>1.546M</b></div>
+  <div class="pill">CITY FUND <b>16K</b></div>
+  <div class="pill mayor">👑 @coco.fi13 <b>524K</b></div>
+  <div class="pill mayor">👑 @yourfav_lan12 <b>1.670M</b></div>
   <img id="visits" src="https://hits.sh/hyrovd.github.io/follower-stadt.svg?label=Besucher&amp;color=f5b800&amp;labelColor=22202f&amp;style=flat-square" alt="Besucherzähler" referrerpolicy="no-referrer">
   <button id="pause" type="button" aria-pressed="false">⏸ Pause</button>
   <button id="mode" type="button">📱 Handy</button>
 </div>
-<div id="title" class="ui"><h1>Follower-Stadt</h1><p>Part 10 · @thefolowercity</p></div>
+<div id="title" class="ui"><h1>Follower-Stadt</h1><p>Part 11 · @thefolowercity</p></div>
 <div id="help" class="ui">
   <b>Maus ziehen</b>: umschauen<br>
   <b>Mausrad</b>: vor / zurück · <b>Rechte Maus</b>: schieben<br>
@@ -327,8 +327,20 @@ const smooth = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 *
 const RIN = info.RIN, WZ = info.WZ;
 const PER = 2 * (2 * RIN[0] + 2 * RIN[1]);
 const S_TOP = 2 * RIN[0] + 2 * RIN[1];
+const KTRICKS = ["backflip", "360", "frontflip", "720", "rodeo"], WTRICKS = ["handlepass", "hop", "surf360"];
+function airTrick(n, u) {
+  const su = smooth(u);
+  if (n === "backflip") return [-2 * Math.PI * su, 0];
+  if (n === "frontflip") return [2 * Math.PI * su, 0];
+  if (n === "360") return [0, 2 * Math.PI * su];
+  if (n === "720") return [0, 4 * Math.PI * su];
+  if (n === "rodeo") return [-2 * Math.PI * su, 2 * Math.PI * su];
+  return [0, 0];
+}
 function riderState(s) {
+  const sRaw = Math.max(0, s);
   s = ((s % PER) + PER) % PER;
+  let seg = 0;
   const pts = [[-RIN[0], -RIN[1]], [RIN[0], -RIN[1]], [RIN[0], RIN[1]], [-RIN[0], RIN[1]]];
   let qx = pts[0][0], qy = pts[0][1], hd = 0, rem = s;
   for (let i = 0; i < 4; i++) {
@@ -336,12 +348,22 @@ function riderState(s) {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (rem <= L) {
       const dx = (b[0] - a[0]) / L, dy = (b[1] - a[1]) / L;
-      qx = a[0] + dx * rem; qy = a[1] + dy * rem; hd = Math.atan2(dy, dx) - Math.PI / 2;
+      qx = a[0] + dx * rem; qy = a[1] + dy * rem; hd = Math.atan2(dy, dx) - Math.PI / 2; seg = i;
       break;
     }
     rem -= L;
   }
   let z = WZ, flip = 0, yaw = 0;
+  const lap = Math.floor(sRaw / PER);
+  if (seg === 1) {                      // rechte Seite: Wasser-Trick
+    const u = (rem - 0.8) / 4.2;
+    if (u >= 0 && u <= 1) {
+      const wt = WTRICKS[lap % 3];
+      if (wt === "handlepass") { yaw = 2 * Math.PI * smooth(u); z = WZ + 0.18 * Math.sin(u * Math.PI); }
+      else if (wt === "surf360") { yaw = -2 * Math.PI * smooth(u); }
+      else { z = WZ + 0.9 * Math.sin(u * Math.PI); flip = -0.35 * Math.sin(u * Math.PI); }
+    }
+  }
   if (s >= S_TOP) {
     const x = qx;
     const { KICK_LO, KICK_HI, KICK_Z0, AIR_X1, RAIL_X0, RAIL_X1, RAIL_Z } = info;
@@ -350,7 +372,7 @@ function riderState(s) {
     } else if (x >= AIR_X1 && x < KICK_HI) {
       const u = (KICK_HI - x) / (KICK_HI - AIR_X1), lip = KICK_Z0 + 0.9;
       z = lip + 4 * 2.6 * u * (1 - u) - (lip - WZ) * u;
-      flip = -2 * Math.PI * smooth(u);
+      [flip, yaw] = airTrick(KTRICKS[lap % 5], u);
     } else if (x >= RAIL_X0 && x < AIR_X1) {
       const u = (AIR_X1 - x) / (AIR_X1 - RAIL_X0);
       z = WZ + (RAIL_Z + 0.05 - WZ) * Math.sin(u * Math.PI / 2) + 0.35 * Math.sin(u * Math.PI);
@@ -360,10 +382,10 @@ function riderState(s) {
     } else if (x >= RAIL_X1 - 0.8 && x < RAIL_X1) {
       const u = (RAIL_X1 - x) / 0.8;
       z = RAIL_Z + 0.05 + (WZ - RAIL_Z - 0.05) * u + 0.3 * Math.sin(u * Math.PI);
-      yaw = Math.PI / 2 * (1 - u);
+      yaw = Math.PI / 2 * (1 - u) + (lap % 2 ? 2 * Math.PI * smooth(u) : 0);
     }
   }
-  return { x: CP.x + qx, y: CP.y + qy, z, flip, h: hd + yaw };
+  return { x: CP.x + qx, y: CP.y + qy, z, flip, h: hd + yaw, hd };
 }
 function animate(t) {
   if (rotor) rotor.rotation.y = t * 9;
@@ -380,7 +402,7 @@ function animate(t) {
     rider.scale.setScalar(1.6);
     if (spray) spray.visible = st.z < WZ + 0.05;
     if (rope) {
-      const d = { x: -Math.sin(st.h), y: Math.cos(st.h) };
+      const d = { x: -Math.sin(st.hd), y: Math.cos(st.hd) };
       const hand = B(st.x, st.y, st.z + 1.3);
       const top = B(st.x + d.x * 4.0, st.y + d.y * 4.0, 5.4);
       const v = top.clone().sub(hand);
@@ -425,8 +447,13 @@ for (const [n, pp, tt] of (info.places9 || []).slice().reverse()) {
   const P = toB(pp), T = toB(tt);
   PLACES.splice(1, 0, [n, B(P.x, P.y, P.z), B(T.x, T.y, T.z)]);
 }
-// Part 10: Leuchtturm, Baeckerei, 5 Stockwerke, Pool-Haus, cocos Geheimnis (ganz vorne)
+// Part 10: Leuchtturm, Baeckerei, 5 Stockwerke, Pool-Haus
 for (const [n, pp, tt] of (info.places10 || []).slice().reverse()) {
+  const P = toB(pp), T = toB(tt);
+  PLACES.splice(1, 0, [n, B(P.x, P.y, P.z), B(T.x, T.y, T.z)]);
+}
+// Part 11: Jacht COCO ONE, Hafen, Polizei, lnozomig, rvnlyvy (ganz vorne)
+for (const [n, pp, tt] of (info.places11 || []).slice().reverse()) {
   const P = toB(pp), T = toB(tt);
   PLACES.splice(1, 0, [n, B(P.x, P.y, P.z), B(T.x, T.y, T.z)]);
 }
