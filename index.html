@@ -98,16 +98,16 @@
 <body>
 <canvas id="c" aria-label="3D-Welt der Follower-Stadt"></canvas>
 <div id="hud" class="ui">
-  <div class="pill">CITIZENS <b>79</b></div>
+  <div class="pill">CITIZENS <b>80</b></div>
   <div class="pill">MAYORS <b>2</b></div>
-  <div class="pill">CITY FUND <b>16K</b></div>
-  <div class="pill mayor">👑 @coco.fi13 <b>524K</b></div>
-  <div class="pill mayor">👑 @yourfav_lan12 <b>1.670M</b></div>
+  <div class="pill">CITY FUND <b>181K</b></div>
+  <div class="pill mayor">👑 @collin.halt <b>850K</b></div>
+  <div class="pill mayor">👑 @yourfav_lan12 <b>1.399M</b></div>
   <img id="visits" src="https://hits.sh/hyrovd.github.io/follower-stadt.svg?label=Besucher&amp;color=f5b800&amp;labelColor=22202f&amp;style=flat-square" alt="Besucherzähler" referrerpolicy="no-referrer">
   <button id="pause" type="button" aria-pressed="false">⏸ Pause</button>
   <button id="mode" type="button">📱 Handy</button>
 </div>
-<div id="title" class="ui"><h1>Follower-Stadt</h1><p>Part 11 · @thefolowercity</p></div>
+<div id="title" class="ui"><h1>Follower-Stadt</h1><p>Part 13 · @thefolowercity</p></div>
 <div id="help" class="ui">
   <b>Maus ziehen</b>: umschauen<br>
   <b>Mausrad</b>: vor / zurück · <b>Rechte Maus</b>: schieben<br>
@@ -118,11 +118,12 @@
 <div id="stick" class="ui" aria-label="Joystick zum Fliegen"><div id="knob"></div></div>
 <div id="updown" class="ui"><button id="up" type="button" aria-label="hoch">▲ hoch</button><button id="down" type="button" aria-label="runter">▼ runter</button></div>
 <nav id="menu" class="ui" aria-label="Orte"></nav>
-<div id="load">Stadt wird gebaut…<small>78 Häuser, Leuchtturm, Bäckerei, cocos Geheimnis …</small></div>
+<div id="load">Stadt wird gebaut…<small>80 Bürger, Weihnachtsmarkt, Riesenrad, Jacht COCO ONE …</small></div>
 
 <script type="module">
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
 // ---------- Modus: PC oder Handy ----------
@@ -262,7 +263,7 @@ let info, gltf;
 try {
   [info, gltf] = await Promise.all([
     fetch("welt.json").then((r) => r.json()),
-    new GLTFLoader().loadAsync("welt.glb"),
+    (() => { const gl = new GLTFLoader(); const dr = new DRACOLoader(); dr.setDecoderPath("https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/gltf/"); gl.setDRACOLoader(dr); return gl.loadAsync("welt.glb"); })(),
   ]);
 } catch (e) {
   document.getElementById("load").innerHTML = "Die Stadt konnte nicht geladen werden.<small>Bitte Seite neu laden.</small>";
@@ -452,10 +453,17 @@ for (const [n, pp, tt] of (info.places10 || []).slice().reverse()) {
   const P = toB(pp), T = toB(tt);
   PLACES.splice(1, 0, [n, B(P.x, P.y, P.z), B(T.x, T.y, T.z)]);
 }
-// Part 11: Jacht COCO ONE, Hafen, Polizei, lnozomig, rvnlyvy (ganz vorne)
+// Part 11: Jacht COCO ONE, Hafen, Polizei, lnozomig, rvnlylvy
 for (const [n, pp, tt] of (info.places11 || []).slice().reverse()) {
   const P = toB(pp), T = toB(tt);
   PLACES.splice(1, 0, [n, B(P.x, P.y, P.z), B(T.x, T.y, T.z)]);
+}
+// Part 12 + 13: Park, Kirche, Restaurant, Weihnachtsmarkt, Riesenrad, FOR SALE (ganz vorne)
+for (const key of ["places12", "places13"]) {
+  for (const [n, pp, tt] of (info[key] || []).slice().reverse()) {
+    const P = toB(pp), T = toB(tt);
+    PLACES.splice(1, 0, [n, B(P.x, P.y, P.z), B(T.x, T.y, T.z)]);
+  }
 }
 const menu = document.getElementById("menu");
 PLACES.forEach(([name, pos, tgt], i) => {
