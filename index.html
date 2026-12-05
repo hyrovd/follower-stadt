@@ -46,11 +46,23 @@
   #title { top: calc(56px + env(safe-area-inset-top, 0px)); left: max(12px, env(safe-area-inset-left, 0px)); pointer-events: none; }
   #title h1 { margin: 0; font: 600 26px/1 var(--font-display); color: var(--text); text-shadow: 0 2px 0 rgba(34, 30, 48, 0.55); text-wrap: balance; }
   #title p { margin: 4px 0 0; font-size: 12px; font-weight: 800; color: var(--text); text-shadow: 0 1px 0 rgba(34, 30, 48, 0.6); letter-spacing: 0.04em; text-transform: uppercase; }
-  #menu {
+  #dock {
+    position: fixed; z-index: 3;
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
-    display: flex; flex-wrap: wrap; gap: 6px;
+    display: flex; flex-direction: column; gap: 6px; pointer-events: none;
   }
+  #dock > * { pointer-events: auto; }
+  #searchrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  #search { background: var(--panel); color: var(--text); border: 2px solid var(--line); border-radius: 12px; padding: 7px 12px; font: 800 14px var(--font-body); width: min(320px, 100%); outline: none; }
+  #search:focus { border-color: var(--gold); }
+  #search::placeholder { color: rgba(255,255,255,0.6); }
+  #cats { display: flex; gap: 6px; flex-wrap: wrap; }
+  #cats button { background: rgba(34,30,48,0.55); color: var(--text); border: 2px solid transparent; border-radius: 999px; padding: 5px 11px; font: 800 12px var(--font-body); cursor: pointer; white-space: nowrap; }
+  #cats button.on { background: var(--gold); color: #22202f; }
+  #menu { position: static; display: flex; flex-wrap: wrap; gap: 6px; max-height: 80px; overflow-y: auto; }
+  #menu .empty { font: 800 13px var(--font-body); color: var(--text); background: var(--panel); border-radius: 12px; padding: 7px 11px; }
+  #clock { cursor: default; }
   #menu button { background: var(--panel); color: var(--text); border: 2px solid var(--line); border-radius: 12px; padding: 7px 11px; font: 800 13px var(--font-body); cursor: pointer; white-space: nowrap; }
   #menu button:hover, #menu button:focus-visible { border-color: var(--gold); color: var(--gold); outline: none; }
   #menu button.on { border-color: var(--gold); color: var(--gold); }
@@ -71,17 +83,20 @@
   body.mobile .tag { font-size: 11px; padding: 2px 7px; }
   body.mobile #menu {
     flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px; touch-action: pan-x;
+    padding-bottom: 2px; touch-action: pan-x; max-height: none;
   }
+  body.mobile #cats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  body.mobile #cats::-webkit-scrollbar { display: none; }
+  body.mobile #search { font-size: 13px; padding: 6px 10px; width: 100%; }
   body.mobile #menu::-webkit-scrollbar { display: none; }
   body.mobile #menu button { padding: 9px 12px; font-size: 13px; flex: 0 0 auto; }
   body.mobile #stick {
-    display: block; left: max(18px, env(safe-area-inset-left, 0px)); bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+    display: block; left: max(18px, env(safe-area-inset-left, 0px)); bottom: calc(150px + env(safe-area-inset-bottom, 0px));
     width: 128px; height: 128px; border-radius: 50%; background: var(--panel); border: 2px solid var(--line); touch-action: none;
   }
   #knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: var(--gold); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.3); }
   body.mobile #updown {
-    display: flex; flex-direction: column; gap: 10px; right: max(18px, env(safe-area-inset-right, 0px)); bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    display: flex; flex-direction: column; gap: 10px; right: max(18px, env(safe-area-inset-right, 0px)); bottom: calc(156px + env(safe-area-inset-bottom, 0px));
   }
   #updown button { width: 58px; height: 58px; border-radius: 16px; background: var(--panel); color: var(--text); border: 2px solid var(--line); font: 800 13px var(--font-body); touch-action: none; }
   #updown button.on { border-color: var(--gold); color: var(--gold); }
@@ -103,6 +118,7 @@
   <div class="pill">CITY FUND <b>181K</b></div>
   <div class="pill mayor">👑 @collin.halt <b>850K</b></div>
   <div class="pill mayor">👑 @yourfav_lan12 <b>1.399M</b></div>
+  <div class="pill" id="clock" title="Echte Uhrzeit: nachts ist es in der Stadt dunkel">☀️ --:--</div>
   <img id="visits" src="https://hits.sh/hyrovd.github.io/follower-stadt.svg?label=Besucher&amp;color=f5b800&amp;labelColor=22202f&amp;style=flat-square" alt="Besucherzähler" referrerpolicy="no-referrer">
   <button id="pause" type="button" aria-pressed="false">⏸ Pause</button>
   <button id="mode" type="button">📱 Handy</button>
@@ -117,7 +133,11 @@
 </div>
 <div id="stick" class="ui" aria-label="Joystick zum Fliegen"><div id="knob"></div></div>
 <div id="updown" class="ui"><button id="up" type="button" aria-label="hoch">▲ hoch</button><button id="down" type="button" aria-label="runter">▼ runter</button></div>
-<nav id="menu" class="ui" aria-label="Orte"></nav>
+<div id="dock" class="ui">
+  <div id="searchrow"><input id="search" type="search" placeholder="🔍 Ort oder Name suchen …" aria-label="Ort oder Name suchen" autocomplete="off"></div>
+  <div id="cats" role="tablist" aria-label="Kategorien"></div>
+  <nav id="menu" aria-label="Orte"></nav>
+</div>
 <div id="load">Stadt wird gebaut…<small>80 Bürger, Weihnachtsmarkt, Riesenrad, Jacht COCO ONE …</small></div>
 
 <script type="module">
@@ -466,17 +486,78 @@ for (const key of ["places12", "places13"]) {
   }
 }
 const menu = document.getElementById("menu");
-PLACES.forEach(([name, pos, tgt], i) => {
+const catsEl = document.getElementById("cats");
+const searchEl = document.getElementById("search");
+const CATS = [
+  ["⭐ Neu", /Weihnacht|Riesenrad|FOR SALE|Stadtpark|Kirche|Restaurant/],
+  ["🏝️ Inseln", /Insel|Ganze Stadt|Winter|Hafen|Jacht|Rennstrecke|Cable|Leuchtturm/],
+  ["👑 Bürgermeister", /Villa|Guard Hill|lan|collin|Restaurant|Kirche|Jacht|Hafen/],
+  ["🏛️ Gebäude", /Rathaus|Krankenhaus|Polizei|Hotel|Mall|Autohaus|Bäckerei|Big Bass|Burj|Kirche|Restaurant/],
+  ["🎡 Freizeit", /Basketball|Fußball|Rennstrecke|Cable|Eisbahn|Stadtpark|Riesenrad|Weihnacht|Baumhaus/],
+];
+const HOUSE_RX = /Modernes Haus|Stockwerke|guransh|lnozomig|rvnlylvy|Strandhaus|Alamo|Pool-Haus|Baumhaus/;   // nur ueber die Suche
+let cat = -1;
+const flyTo = (pos, tgt) => {
+  camera.getWorldDirection(_d);
+  fly = { p0: camera.position.clone(), q0: camera.position.clone().addScaledVector(_d, camera.position.distanceTo(tgt)), p1: pos.clone(), q1: tgt.clone(), t: 0 };
+};
+const plain = (x) => x.toLowerCase().normalize("NFKD").replace(/[^a-z0-9_.@äöüß ]/g, "").trim();
+function placeBtn(name, pos, tgt) {
   const b = document.createElement("button");
   b.type = "button";
   b.textContent = name;
   b.addEventListener("click", () => {
-    camera.getWorldDirection(_d);
-    fly = { p0: camera.position.clone(), q0: camera.position.clone().addScaledVector(_d, camera.position.distanceTo(tgt)), p1: pos.clone(), q1: tgt.clone(), t: 0 };
+    flyTo(pos, tgt);
     menu.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
   });
-  menu.appendChild(b);
+  return b;
+}
+function renderMenu() {
+  menu.innerHTML = "";
+  const q = plain(searchEl.value);
+  let list = PLACES.filter(([n]) => (q ? plain(n).includes(q) : !HOUSE_RX.test(n) && (cat < 0 || CATS[cat][1].test(n))));
+  for (const [n, p, t] of list) menu.appendChild(placeBtn(n, p, t));
+  if (q.length >= 2) {                       // auch Hausbesitzer finden: "@name" -> Haus
+    let k = 0;
+    const seenN = new Set();
+    for (const o of tagObjs) {
+      const nm = o.element.textContent;
+      if (!plain(nm).includes(q) || k >= 12 || seenN.has(nm)) continue;
+      seenN.add(nm);
+      k++;
+      const tgt = o.position.clone();
+      const pos = tgt.clone().add(new THREE.Vector3(-4, 5, 9));
+      menu.appendChild(placeBtn("🏠 " + nm, pos, tgt));
+    }
+    list = list.concat(new Array(k));
+  }
+  if (!menu.children.length) {
+    const e = document.createElement("span");
+    e.className = "empty";
+    e.textContent = "Nichts gefunden 🤷";
+    menu.appendChild(e);
+  }
+}
+["Alle"].concat(CATS.map((c) => c[0])).forEach((label, i) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  b.className = i === 0 ? "on" : "";
+  b.addEventListener("click", () => {
+    cat = i - 1;
+    catsEl.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    renderMenu();
+  });
+  catsEl.appendChild(b);
 });
+searchEl.addEventListener("input", renderMenu);
+searchEl.addEventListener("keydown", (e) => {
+  e.stopPropagation();                       // Tippen soll die Kamera nicht steuern (WASD, P, T)
+  if (e.key === "Enter") { const b = menu.querySelector("button"); if (b) { b.click(); searchEl.blur(); } }
+  if (e.key === "Escape") { searchEl.value = ""; renderMenu(); searchEl.blur(); }
+});
+searchEl.addEventListener("keyup", (e) => e.stopPropagation());
+renderMenu();
 camera.position.copy(mobile && innerHeight > innerWidth ? gb(22, -52, 120) : PLACES[0][1]);
 lookAtPoint(PLACES[0][2]);
 
@@ -526,6 +607,93 @@ addEventListener("keydown", (e) => {
   if (e.key === "p" || e.key === "P" || e.code === "Space") { if (e.code === "Space") e.preventDefault(); if (!e.repeat) setPause(!paused); }
 });
 
+
+// ---------- ECHTE TAGESZEIT (Uhr des Besuchers) + manchmal Schnee ----------
+const clockEl = document.getElementById("clock");
+const DAY_SKY = ["#1d55d8", "#5aa2ff", "#bfe0ff"], DUSK_SKY = ["#2a2f7a", "#d0607a", "#ffb067"], NIGHT_SKY = ["#02040f", "#0a1238", "#1f2c6e"];
+const skyCv = document.createElement("canvas"); skyCv.width = 2; skyCv.height = 256;
+const skyTex = new THREE.CanvasTexture(skyCv); skyTex.colorSpace = THREE.SRGBColorSpace;
+scene.background = skyTex;
+const hemi = scene.children.find((o) => o.isHemisphereLight);
+const C = (h) => new THREE.Color(h);
+function mixHex(a, b, u) { return "#" + C(a).lerp(C(b), u).getHexString(); }
+function sunTimes(now) {
+  const start = new Date(now.getFullYear(), 0, 0);
+  const doy = Math.floor((now - start) / 86400000);
+  const c = Math.cos(2 * Math.PI * (doy - 172) / 365);
+  return { rise: 6.3 - 1.4 * c, set: 18.2 + 2.2 * c };
+}
+// Sterne
+const starGeo = new THREE.BufferGeometry();
+{ const n = 1500, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const th = Math.random() * Math.PI * 2, ph = Math.random() * 0.45 * Math.PI, r = 900;
+    a[i * 3] = r * Math.cos(ph) * Math.cos(th); a[i * 3 + 1] = r * Math.sin(ph) + 40; a[i * 3 + 2] = r * Math.cos(ph) * Math.sin(th); }
+  starGeo.setAttribute("position", new THREE.BufferAttribute(a, 3)); }
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0 }));
+scene.add(stars);
+// Leuchtende Materialien (Lichterketten, Fenster, Laternen) fuer die Nacht merken
+const glowMats = [];
+world.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.05 && !glowMats.includes(m)) glowMats.push(m); });
+// Schnee (einfach + schnell): wenige feste Flocken, die ganze Wolke rutscht nach unten (keine Rechnung pro Flocke)
+const SNOW_N = mobile ? 700 : 1400, SNOW_H = 60, snowBox = 110;
+const snowPos = new Float32Array(SNOW_N * 2 * 3);
+for (let i = 0; i < SNOW_N; i++) {
+  const x = (Math.random() - 0.5) * snowBox, y = Math.random() * SNOW_H, z = (Math.random() - 0.5) * snowBox;
+  snowPos.set([x, y, z, x, y + SNOW_H, z], i * 6);           // zweimal uebereinander -> nahtlos
+}
+const snowGeo = new THREE.BufferGeometry(); snowGeo.setAttribute("position", new THREE.BufferAttribute(snowPos, 3));
+const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 3, sizeAttenuation: false, map: (() => { const c = document.createElement("canvas"); c.width = c.height = 32; const x = c.getContext("2d"); const g = x.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.5, "rgba(255,255,255,0.8)"); g.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = g; x.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })(), transparent: true, opacity: 0.9, depthWrite: false }));
+snow.frustumCulled = false; snow.visible = false;
+scene.add(snow);
+function snowingNow(now) {
+  const m = now.getMonth();
+  if (!(m >= 10 || m <= 2)) return false;              // nur Nov - Maerz
+  const key = now.getFullYear() * 1e6 + (m + 1) * 1e4 + now.getDate() * 100 + now.getHours();
+  const x = Math.sin(key * 12.9898) * 43758.5453;
+  return (x - Math.floor(x)) < 0.4;                    // jede Stunde neu: ~40 % Schnee
+}
+let night = 0;
+const FAKE_H = new URLSearchParams(location.search).get("h");   // Test: ?h=22 = so tun, als waere es 22 Uhr
+function updateTime() {
+  const now = new Date();
+  if (FAKE_H !== null) now.setHours(Math.floor(+FAKE_H), Math.round((+FAKE_H % 1) * 60));
+  const FAKE_S = new URLSearchParams(location.search).get("snow");
+  const h = now.getHours() + now.getMinutes() / 60;
+  const { rise, set } = sunTimes(now);
+  const up = Math.max(0, Math.min(1, (h - (rise - 0.5)) / 1.0)) * Math.max(0, Math.min(1, ((set + 0.5) - h) / 1.0));
+  night = 1 - up;
+  const dusk = Math.max(0, 1 - Math.min(Math.abs(h - rise), Math.abs(h - set)) / 0.9) * (1 - night * 0.5);
+  const top = [0, 1, 2].map((k) => mixHex(mixHex(DAY_SKY[k], DUSK_SKY[k], dusk), NIGHT_SKY[k], night));
+  const cx = skyCv.getContext("2d"), gr = cx.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, top[0]); gr.addColorStop(0.55, top[1]); gr.addColorStop(1, top[2]);
+  cx.fillStyle = gr; cx.fillRect(0, 0, 2, 256); skyTex.needsUpdate = true;
+  scene.fog.color.set(top[2]);
+  if (hemi) hemi.intensity = 1.1 - 0.8 * night;
+  sun.intensity = 2.4 - 1.95 * night;
+  sun.color.set(mixHex(mixHex("#fff1dc", "#ffb27a", dusk), "#8fa8ff", night));
+  // Sonne/Mond wandert ueber den Himmel
+  const u = up > 0 ? (h - rise) / (set - rise) : ((h - set + 24) % 24) / (24 - (set - rise));
+  const ang = Math.PI * Math.max(0, Math.min(1, u));
+  sun.position.set(-120 * Math.cos(ang), 40 + 90 * Math.sin(ang), 45);
+  renderer.shadowMap.needsUpdate = true;
+  renderer.toneMappingExposure = 1.05 + 0.25 * night;
+  water.material.color.set(mixHex("#1690c4", "#0b2a5c", night));
+  stars.material.opacity = night;
+  for (const m of glowMats) m.emissiveIntensity = 1 + 3.5 * night;
+  snow.visible = FAKE_S !== null ? FAKE_S === "1" : snowingNow(now);
+  const hh = String(now.getHours()).padStart(2, "0"), mm = String(now.getMinutes()).padStart(2, "0");
+  clockEl.textContent = (night > 0.5 ? "🌙 " : dusk > 0.4 ? "🌅 " : "☀️ ") + hh + ":" + mm + (snow.visible ? "  ❄️" : "");
+  clockEl.title = "Echte Uhrzeit · " + (snow.visible ? "es schneit gerade" : "gerade kein Schnee") + " (Wetter wechselt jede Stunde)";
+  dirty = true;
+}
+updateTime();
+setInterval(updateTime, 30000);
+function updateSnow(dt) {
+  if (!snow.visible) return;
+  const cp = camera.position;
+  snow.position.set(Math.round(cp.x / 20) * 20, Math.max(0, cp.y - 30) - ((simT * 4) % SNOW_H), Math.round(cp.z / 20) * 20);
+}
+
 // ---------- Schleife ----------
 const clock = new THREE.Clock();
 const lastPos = new THREE.Vector3(), lastRot = new THREE.Euler();
@@ -571,7 +739,7 @@ renderer.setAnimationLoop(() => {
   lastPos.copy(camera.position); lastRot.copy(camera.rotation);
   if (paused && !moved && !dirty) return;
   dirty = false;
-  if (!paused) animate(t);
+  if (!paused) { animate(t); updateSnow(dt); }
   const near = mobile ? 26 : 45;
   for (const o of tagObjs) {
     const d = o.position.distanceTo(camera.position);
