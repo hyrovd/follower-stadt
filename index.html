@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -112,34 +112,34 @@
 
 </head>
 <body>
-<canvas id="c" aria-label="3D-Welt der Follower-Stadt"></canvas>
+<canvas id="c" aria-label="3D world of Follower City"></canvas>
 <div id="hud" class="ui">
   <div class="pill">CITIZENS <b>81</b></div>
   <div class="pill">MAYORS <b>2</b></div>
   <div class="pill">CITY FUND <b>43K</b></div>
   <div class="pill mayor">👑 @collin.halt <b>986K</b></div>
   <div class="pill mayor">👑 @yourfav_lan12 <b>1.081M</b></div>
-  <div class="pill" id="clock" title="Echte Uhrzeit: nachts ist es in der Stadt dunkel">☀️ --:--</div>
-  <img id="visits" src="https://hits.sh/hyrovd.github.io/follower-stadt.svg?label=Besucher&amp;color=f5b800&amp;labelColor=22202f&amp;style=flat-square" alt="Besucherzähler" referrerpolicy="no-referrer">
+  <div class="pill" id="clock" title="Real time: at night the city is dark">☀️ --:--</div>
+  <img id="visits" src="https://hits.sh/hyrovd.github.io/follower-stadt.svg?label=Visitors&amp;color=f5b800&amp;labelColor=22202f&amp;style=flat-square" alt="Visitor counter" referrerpolicy="no-referrer">
   <button id="pause" type="button" aria-pressed="false">⏸ Pause</button>
-  <button id="mode" type="button">📱 Handy</button>
+  <button id="mode" type="button">📱 Phone</button>
 </div>
-<div id="title" class="ui"><h1>Follower-Stadt</h1><p>Part 14 · @thefolowercity</p></div>
+<div id="title" class="ui"><h1>Follower City</h1><p>Part 14 · @thefolowercity</p></div>
 <div id="help" class="ui">
-  <b>Maus ziehen</b>: umschauen<br>
-  <b>Mausrad</b>: vor / zurück · <b>Rechte Maus</b>: schieben<br>
-  <b>W A S D</b>: fliegen · <b>E</b>: hoch · <b>Shift</b>: runter<br>
-  <b>Q</b> halten: schneller · <b>T</b>: Namen an/aus<br>
-  <b>P</b> oder <b>Leertaste</b>: Pause
+  <b>Drag mouse</b>: look around<br>
+  <b>Mouse wheel</b>: forward / back · <b>Right mouse</b>: pan<br>
+  <b>W A S D</b>: fly · <b>E</b>: up · <b>Shift</b>: down<br>
+  Hold <b>Q</b>: faster · <b>T</b>: names on/off<br>
+  <b>P</b> or <b>Space</b>: pause
 </div>
-<div id="stick" class="ui" aria-label="Joystick zum Fliegen"><div id="knob"></div></div>
-<div id="updown" class="ui"><button id="up" type="button" aria-label="hoch">▲ hoch</button><button id="down" type="button" aria-label="runter">▼ runter</button></div>
+<div id="stick" class="ui" aria-label="Joystick to fly"><div id="knob"></div></div>
+<div id="updown" class="ui"><button id="up" type="button" aria-label="up">▲ up</button><button id="down" type="button" aria-label="down">▼ down</button></div>
 <div id="dock" class="ui">
-  <div id="searchrow"><input id="search" type="search" placeholder="🔍 Ort oder Name suchen …" aria-label="Ort oder Name suchen" autocomplete="off"></div>
-  <div id="cats" role="tablist" aria-label="Kategorien"></div>
-  <nav id="menu" aria-label="Orte"></nav>
+  <div id="searchrow"><input id="search" type="search" placeholder="🔍 Search a place or name …" aria-label="Search a place or name" autocomplete="off"></div>
+  <div id="cats" role="tablist" aria-label="Categories"></div>
+  <nav id="menu" aria-label="Places"></nav>
 </div>
-<div id="load">Stadt wird gebaut…<small>80 Bürger, Weihnachtsmarkt, Riesenrad, Jacht COCO ONE …</small></div>
+<div id="load">Building the city…<small>81 citizens, ski island, Christmas market, yacht COCO ONE …</small></div>
 
 <script type="module">
 import * as THREE from "three";
@@ -253,7 +253,7 @@ scene.add(bed);
 
 function applyMode() {
   document.body.classList.toggle("mobile", mobile);
-  modeBtn.textContent = mobile ? "💻 PC-Modus" : "📱 Handy-Modus";
+  modeBtn.textContent = mobile ? "💻 PC mode" : "📱 Phone mode";
   renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 1.5));
   const sz = mobile ? 1024 : 2048;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -289,7 +289,7 @@ try {
     new GLTFLoader().loadAsync("skiinsel.glb"),
   ]);
 } catch (e) {
-  document.getElementById("load").innerHTML = "Die Stadt konnte nicht geladen werden.<small>Bitte Seite neu laden.</small>";
+  document.getElementById("load").innerHTML = "The city could not be loaded.<small>Please reload the page.</small>";
   throw e;
 }
 const world = gltf.scene;
@@ -498,11 +498,11 @@ const menu = document.getElementById("menu");
 const catsEl = document.getElementById("cats");
 const searchEl = document.getElementById("search");
 const CATS = [
-  ["⭐ Neu", /Ski|Big Air|Funpark|Coaster|Chalets|FOR SALE/],
-  ["🏝️ Inseln", /Insel|Ganze Stadt|Winter|Hafen|Jacht|Rennstrecke|Cable|Leuchtturm/],
-  ["👑 Bürgermeister", /Villa|Guard Hill|lan|collin|Restaurant|Kirche|Jacht|Hafen|Coaster/],
-  ["🏛️ Gebäude", /Rathaus|Krankenhaus|Polizei|Hotel|Mall|Autohaus|Bäckerei|Big Bass|Burj|Kirche|Restaurant/],
-  ["🎡 Freizeit", /Basketball|Fußball|Rennstrecke|Cable|Eisbahn|Stadtpark|Riesenrad|Weihnacht|Baumhaus|Ski|Big Air|Funpark|Coaster/],
+  ["⭐ New", /Ski|Big Air|Funpark|Coaster|Chalets|FOR SALE/],
+  ["🏝️ Islands", /Insel|Ganze Stadt|Winter|Hafen|Jacht|Rennstrecke|Cable|Leuchtturm/],
+  ["👑 Mayors", /Villa|Guard Hill|lan|collin|Restaurant|Kirche|Jacht|Hafen|Coaster/],
+  ["🏛️ Buildings", /Rathaus|Krankenhaus|Polizei|Hotel|Mall|Autohaus|Bäckerei|Big Bass|Burj|Kirche|Restaurant/],
+  ["🎡 Fun", /Basketball|Fußball|Rennstrecke|Cable|Eisbahn|Stadtpark|Riesenrad|Weihnacht|Baumhaus|Ski|Big Air|Funpark|Coaster/],
 ];
 const HOUSE_RX = /Modernes Haus|Stockwerke|guransh|lnozomig|rvnlylvy|Strandhaus|Alamo|Pool-Haus|Baumhaus/;   // nur ueber die Suche
 let cat = -1;
@@ -510,11 +510,17 @@ const flyTo = (pos, tgt) => {
   camera.getWorldDirection(_d);
   fly = { p0: camera.position.clone(), q0: camera.position.clone().addScaledVector(_d, camera.position.distanceTo(tgt)), p1: pos.clone(), q1: tgt.clone(), t: 0 };
 };
+const EN_MAP = { "Ganze Stadt": "Whole City", "Rathaus": "Town Hall", "Neue Insel": "New Island", "Rennstrecke": "Race Track", "Fußball": "Football", "Bäckerei": "Bakery", "Krankenhaus": "Hospital", "Baumhaus": "Tree House",
+  "Winter-Insel": "Winter Island", "Weihnachtsbaum": "Christmas Tree", "Eisbahn": "Ice Rink", "Autohaus": "Car Dealer", "Strandhaus": "Beach House", "Modernes Haus": "Modern House", "5 Stockwerke": "5 Floors",
+  "Leuchtturm": "Lighthouse", "Pool-Haus": "Pool House", "Jacht": "Yacht", "Hafen": "Harbor", "Polizei": "Police", "neben": "next to", "Stadtpark": "City Park", "Kirche": "Church",
+  "Weihnachtsmarkt": "Christmas Market", "Riesenrad": "Ferris Wheel", "Ski-Insel": "Ski Island", "Ski-Brücke": "Ski Bridge", "Ski-Lift": "Ski Lift" };
+const EN_RX = new RegExp(Object.keys(EN_MAP).sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+const EN = (x) => x.replace(EN_RX, (m) => EN_MAP[m]);
 const plain = (x) => x.toLowerCase().normalize("NFKD").replace(/[^a-z0-9_.@äöüß ]/g, "").trim();
 function placeBtn(name, pos, tgt) {
   const b = document.createElement("button");
   b.type = "button";
-  b.textContent = name;
+  b.textContent = EN(name);
   b.addEventListener("click", () => {
     flyTo(pos, tgt);
     menu.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
@@ -524,7 +530,7 @@ function placeBtn(name, pos, tgt) {
 function renderMenu() {
   menu.innerHTML = "";
   const q = plain(searchEl.value);
-  let list = PLACES.filter(([n]) => (q ? plain(n).includes(q) : !HOUSE_RX.test(n) && (cat < 0 || CATS[cat][1].test(n))));
+  let list = PLACES.filter(([n]) => (q ? (plain(n).includes(q) || plain(EN(n)).includes(q)) : !HOUSE_RX.test(n) && (cat < 0 || CATS[cat][1].test(n))));
   for (const [n, p, t] of list) menu.appendChild(placeBtn(n, p, t));
   if (q.length >= 2) {                       // auch Hausbesitzer finden: "@name" -> Haus
     let k = 0;
@@ -543,11 +549,11 @@ function renderMenu() {
   if (!menu.children.length) {
     const e = document.createElement("span");
     e.className = "empty";
-    e.textContent = "Nichts gefunden 🤷";
+    e.textContent = "Nothing found 🤷";
     menu.appendChild(e);
   }
 }
-["Alle"].concat(CATS.map((c) => c[0])).forEach((label, i) => {
+["All"].concat(CATS.map((c) => c[0])).forEach((label, i) => {
   const b = document.createElement("button");
   b.type = "button";
   b.textContent = label;
@@ -608,7 +614,7 @@ const pauseBtn = document.getElementById("pause");
 let paused = false, simT = +(new URLSearchParams(location.search).get("simt") || 0);   // Test: ?simt=40 = Zeit vorspulen
 function setPause(v) {
   paused = v;
-  pauseBtn.textContent = paused ? "▶ Weiter" : "⏸ Pause";
+  pauseBtn.textContent = paused ? "▶ Play" : "⏸ Pause";
   pauseBtn.setAttribute("aria-pressed", String(paused));
   dirty = true;
 }
@@ -693,7 +699,7 @@ function updateTime() {
   snow.visible = FAKE_S !== null ? FAKE_S === "1" : snowingNow(now);
   const hh = String(now.getHours()).padStart(2, "0"), mm = String(now.getMinutes()).padStart(2, "0");
   clockEl.textContent = (night > 0.5 ? "🌙 " : dusk > 0.4 ? "🌅 " : "☀️ ") + hh + ":" + mm + (snow.visible ? "  ❄️" : "");
-  clockEl.title = "Echte Uhrzeit · " + (snow.visible ? "es schneit gerade" : "gerade kein Schnee") + " (Wetter wechselt jede Stunde)";
+  clockEl.title = "Real time · " + (snow.visible ? "snowing right now" : "no snow right now") + " (weather changes every hour)";
   dirty = true;
 }
 updateTime();
