@@ -420,7 +420,7 @@ function animate(t) {
     c.rotation.set(0, st.h, 0);
   });
   if (rider) {
-    const st = riderState(t * 6.0);
+    const ds = dornS(t), st = riderState(ds.s);
     rider.position.copy(B(st.x, st.y, st.z));
     rider.rotation.set(st.flip, st.h, 0, "YXZ");
     rider.scale.setScalar(1.6);
@@ -434,6 +434,7 @@ function animate(t) {
       rope.quaternion.setFromUnitVectors(UP, v.clone().normalize());
       rope.scale.set(1, v.length(), 1);
     }
+    dornPose(t, ds, st);
   }
   if (kid && info.slide.length) {          // rutschen -> zurücklaufen -> Leiter hoch (verschwindet nie)
     const ph = t % 4.2, n = info.slide.length, top = info.slide[0], bot = info.slide[n - 1];
@@ -710,6 +711,89 @@ const SKI = skiInfo, SC = new THREE.Vector3(...SKI.C);
 const skiRoot = skiGltf.scene;
 skiRoot.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 world.add(skiRoot);
+// Lift: Seil nie im Schnee, beide Stationen = offene Hallen (Lift fährt durch, man steigt drinnen ein)
+{
+  skiRoot.updateMatrixWorld(true);
+  const CH = SKI.chairs, { up, dn, LYAW } = CH, N = up.length;
+  const oldUp = up.map((p) => p.slice());
+  const box = new THREE.Box3(), cc = new THREE.Vector3(), ground = [];
+  skiRoot.traverse((o) => { if (o.isMesh) { box.setFromObject(o); const sz = box.getSize(new THREE.Vector3()); if (sz.x > 15 && sz.z > 15) ground.push(o); } });
+  const rc = new THREE.Raycaster(), DOWN = new THREE.Vector3(0, -1, 0);
+  const gAt = (x, z) => { rc.set(new THREE.Vector3(x, 200, z), DOWN); const h = rc.intersectObjects(ground, false)[0]; return h ? h.point.y : SC.y + 0.65; };   // Welt
+  const dir = new THREE.Vector3(up[N - 1][0] - up[0][0], 0, up[N - 1][2] - up[0][2]).normalize(), side = new THREE.Vector3(dir.z, 0, -dir.x);
+  const mid = (i) => new THREE.Vector3((up[i][0] + dn[i][0]) / 2, 0, (up[i][2] + dn[i][2]) / 2).add(SC);
+  const W = 4.8, D = 4.4, inRect = (c, x, z, m) => { const dx = x - c.x, dz = z - c.z, a = dx * dir.x + dz * dir.z, b = dx * side.x + dz * side.z; return Math.abs(a) < D / 2 + m && Math.abs(b) < W / 2 + m; };
+  const cTop = mid(N - 1).addScaledVector(dir, 0.8), cBot = mid(0).addScaledVector(dir, -0.8);
+  // Boden der Bergstation = Schnee an der Vorderkante; Bergstation-Fläche flach machen
+  const front = cTop.clone().addScaledVector(dir, -D / 2);
+  const floorTop = gAt(front.x, front.z), floorBot = SC.y + 0.65;
+  let lo = Infinity;
+  for (const o of ground) {
+    const pos = o.geometry.attributes.position, inv = new THREE.Matrix4().copy(o.matrixWorld).invert(), w = new THREE.Vector3(); let ch = false;
+    for (let i = 0; i < pos.count; i++) {
+      w.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      if (inRect(cTop, w.x, w.z, 0.5)) { lo = Math.min(lo, w.y); if (w.y > floorTop) { w.y = floorTop; w.applyMatrix4(inv); pos.setXYZ(i, w.x, w.y, w.z); ch = true; } }
+    }
+    if (ch) { pos.needsUpdate = true; o.geometry.computeVertexNormals(); o.geometry.computeBoundingSphere(); o.geometry.computeBoundingBox(); }
+  }
+  if (!isFinite(lo)) lo = floorTop;
+  // Seil neu: mind. 2.5 über dem Schnee, in der Bergstation waagrecht auf Boden + 2.3
+  for (const arr of [up, dn]) {
+    const r = arr.map((p, i) => { const g = gAt(p[0] + SC.x, p[2] + SC.z) - SC.y; return Math.max(p[1], g + (i < 4 ? 1.9 : 2.6)); });
+    const topY = floorTop - SC.y + 2.3;
+    for (let i = 0; i < N; i++) if (i >= N - 4) r[i] = Math.max(r[i], topY);
+    const s = r.map((v, i) => { let a = 0, n = 0; for (let j = i - 3; j <= i + 3; j++) if (j >= 0 && j < N) { a += r[j]; n++; } return Math.max(v, a / n); });
+    for (let i = N - 4; i < N; i++) s[i] = Math.max(topY, s[N - 5]);
+    arr.forEach((p, i) => (p[1] = s[i]));
+  }
+  // Seil-Linien im Modell neu setzen
+  skiRoot.traverse((o) => {
+    if (!o.isLine || !o.geometry.attributes.position || o.geometry.attributes.position.count !== N) return;
+    const pos = o.geometry.attributes.position, p0 = new THREE.Vector3().fromBufferAttribute(pos, 0);
+    const arr = Math.hypot(p0.x - up[0][0], p0.z - up[0][2]) < Math.hypot(p0.x - dn[0][0], p0.z - dn[0][2]) ? up : dn;
+    for (let i = 0; i < N; i++) pos.setY(i, arr[i][1]);
+    pos.needsUpdate = true; o.geometry.computeBoundingSphere();
+  });
+  // Skifahrer auf dem Sessel mit anheben (danach sanft wieder runter auf die Piste)
+  const L2 = (up[N - 1][0] - up[0][0]) ** 2 + (up[N - 1][2] - up[0][2]) ** 2;
+  const atU = (arr, u) => { const f = Math.max(0, Math.min(N - 1.0001, u * (N - 1))), i = Math.floor(f), k = f - i; return arr[i][1] + (arr[i + 1][1] - arr[i][1]) * k; };
+  for (const rd of SKI.riders) {
+    let last = 0, fade = 0;
+    for (const v of rd.frames) {
+      const u = ((v[0] - up[0][0]) * (up[N - 1][0] - up[0][0]) + (v[2] - up[0][2]) * (up[N - 1][2] - up[0][2])) / L2;
+      let on = false;
+      if (u > -0.02 && u < 1.02) {
+        const px = up[0][0] + (up[N - 1][0] - up[0][0]) * u, pz = up[0][2] + (up[N - 1][2] - up[0][2]) * u, dy = v[1] - atU(oldUp, u);
+        on = Math.hypot(v[0] - px, v[2] - pz) < 0.7 && dy > -2.8 && dy < 0.3;
+      }
+      if (on) { last = atU(up, u) - atU(oldUp, u); fade = 12; v[1] += last; }
+      else if (fade > 0) { fade--; v[1] += last * (fade / 12); }
+    }
+  }
+  // alte Stationshäuser ausblenden, offene Hallen bauen
+  for (const c of [cTop, cBot]) skiRoot.traverse((o) => {
+    if (!o.isMesh) return; let ch = false; for (let q = o; q; q = q.parent) if (/^(chair|skirider|coastcar)/.test(q.name || "")) ch = true;
+    box.setFromObject(o); box.getCenter(cc); const sz = box.getSize(new THREE.Vector3());
+    if (!ch && Math.hypot(cc.x - c.x, cc.z - c.z) < 3.2 && Math.max(sz.x, sz.z) > 2.2 && sz.x < 6 && sz.z < 6 && sz.y < 3) o.visible = false;
+  });
+  const red = new THREE.MeshStandardMaterial({ color: 0xd8452e, roughness: 0.8, flatShading: true }), white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x9aa0ad, roughness: 0.5 }), stone = new THREE.MeshStandardMaterial({ color: 0x8b8f9a, roughness: 0.9, flatShading: true });
+  const glow = new THREE.MeshStandardMaterial({ color: 0xffd98a, emissive: 0xffd98a, emissiveIntensity: 2 }); glowMats.push(glow);
+  function shed(c, fy, back, baseLo) {
+    const g = new THREE.Group(); g.position.set(c.x, fy, c.z); g.rotation.y = LYAW; scene.add(g);
+    const H = 3.4, add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+    if (baseLo < fy - 0.05) add(new THREE.BoxGeometry(W, fy - baseLo, D), stone, 0, -(fy - baseLo) / 2, 0);
+    add(new THREE.BoxGeometry(W, 0.12, D), steel, 0, 0.06, 0);
+    for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.28, H, 0.28), red, sx * (W / 2 - 0.14), H / 2, -back * (D / 2 - 0.14));
+    add(new THREE.BoxGeometry(W, H, 0.3), red, 0, H / 2, back * (D / 2 - 0.15));                 // Rückwand
+    add(new THREE.PlaneGeometry(2.6, 0.8), glow, 0, 2.1, back * (D / 2 - 0.31)).rotation.y = back > 0 ? Math.PI : 0;
+    add(new THREE.BoxGeometry(W + 0.1, 0.5, D + 0.1), red, 0, H - 0.25, 0);                       // Balken oben
+    add(new THREE.BoxGeometry(W + 0.6, 0.35, D + 0.6), white, 0, H + 0.17, 0);                    // Dach (Schnee)
+    add(new THREE.CylinderGeometry(0.9, 0.9, 0.18, 20), steel, 0, H - 0.6, back * 0.4);           // Umlenkrad
+  }
+  shed(cTop, floorTop, 1, lo - 0.4);
+  shed(cBot, floorBot, -1, floorBot);
+}
 const chairsSki = [], coastCars = [], skiRiders = [];
 for (let i = 0; i < SKI.chairs.NC; i++) { const o = skiRoot.getObjectByName("chair" + i); if (o) chairsSki.push(o); }
 for (let i = 0; i < 3; i++) { const o = skiRoot.getObjectByName("coastcar" + i); if (o) coastCars.push(o); }
@@ -724,7 +808,7 @@ function animateSki(t) {
   const { up, dn, LYAW, VL, NC } = SKI.chairs;
   chairsSki.forEach((ch, k) => {
     const q = (((t * VL + 2 * k / NC) % 2) + 2) % 2, isUp = q < 1, u = isUp ? q : 2 - q;
-    ch.position.set(...lineA(isUp ? up : dn, u)); ch.rotation.y = LYAW + (isUp ? 0 : Math.PI);
+    ch.position.set(...lineA(isUp ? up : dn, u)); ch.rotation.set(0, LYAW + (isUp ? 0 : Math.PI), 0);   // ganz neu setzen (sonst kippt der Sessel)
   });
   coastCars.forEach((car, i) => {
     const u = ((t * 0.12 - i * 0.025) % 1 + 1) % 1, n = SKI.coaster.length, f = u * n;
@@ -795,51 +879,353 @@ skiRoot.traverse((o) => {
   o.instanceMatrix.needsUpdate = true;
 });
 
-// Graph: Knoten = Punkte, Kanten = Straßenstücke; Parkplätze hängen mit kurzem Stück an der nächsten Straße
+
+
+// ---------- Leute: die festen Figuren aus dem Stadt-Modell werden durch bewegte ersetzt ----------
+function makePerson(col, happy) {
+  const g = new THREE.Group();
+  const shirt = new THREE.MeshStandardMaterial({ color: col, roughness: 0.7 }), skin = new THREE.MeshStandardMaterial({ color: 0xfacda5, roughness: 0.6 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.55, 12), shirt); body.position.y = 0.45; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), skin); head.position.y = 0.92; g.add(head);
+  const arms = [];
+  for (const sg of [-1, 1]) {
+    const piv = new THREE.Group(); piv.position.set(sg * 0.2, 0.68, 0); g.add(piv);
+    const a = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.42, 8), skin); a.position.y = -0.2; piv.add(a);
+    piv.rotation.z = sg * 0.15; arms.push(piv);
+  }
+  const legs = [];
+  for (const sg of [-1, 1]) {
+    const piv = new THREE.Group(); piv.position.set(sg * 0.08, 0.2, 0); g.add(piv);
+    const l = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.22, 6), new THREE.MeshStandardMaterial({ color: 0x2a2f55 })); l.position.y = -0.1; piv.add(l);
+    legs.push(piv);
+  }
+  g.userData = { arms, legs, happy };
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  scene.add(g); return g;
+}
+function walkAnim(m, t, k) {          // k = 1 gehen, 0 stehen
+  const { arms, legs, happy } = m.userData, w = Math.sin(t * 9);
+  legs[0].rotation.x = 0.6 * w * k; legs[1].rotation.x = -0.6 * w * k;
+  if (happy && k === 0) { arms[0].rotation.set(0, 0, -2.5 + 0.25 * Math.sin(t * 7)); arms[1].rotation.set(0, 0, 2.5 + 0.25 * Math.sin(t * 7 + 1)); }
+  else { arms[0].rotation.set(-0.5 * w * k, 0, -0.15); arms[1].rotation.set(0.5 * w * k, 0, 0.15); }
+  m.children[0].position.y = 0.45 + Math.abs(w) * 0.04 * k;
+}
+const hsh = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+// 1) feste Figuren finden (Material "shirt…") und aus dem Modell nehmen (Kopf + Arme = "skin" in der Nähe)
+const PEOPLE0 = [];
+{
+  const MOVN = /^(car\d|rider|rope|kid|spray|rotor|lamp[RG]\d|mov)/;
+  const moving = (o) => { while (o) { if (MOVN.test(o.name || "")) return true; o = o.parent; } return false; };
+  const shirts = [], skins = [], balls = [];
+  world.updateMatrixWorld(true);
+  world.traverse((o) => {
+    if (!o.isMesh || moving(o) || o === skiRoot || skiRoot.children.includes(o)) return;
+    let p = o; while (p) { if (p === skiRoot) return; p = p.parent; }
+    const nm = (o.material && o.material.name) || "";
+    if (nm.startsWith("shirt")) shirts.push(o); else if (nm === "skin") skins.push(o); else if (nm === "bball") balls.push(o);
+  });
+  const v = new THREE.Vector3(), cells = new Map();
+  for (const o of shirts) {
+    const pos = o.geometry.attributes.position, col = o.material.color.getHex();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      // zusammengehörende Punkte (eine Figur) sammeln
+      let hit = null;
+      for (const P of PEOPLE0) if (P.col === col && Math.hypot(P.x - v.x, P.z - v.z) < 0.5 && Math.abs(P.y0 - v.y) < 1.2) { hit = P; break; }
+      if (!hit) { hit = { x: v.x, z: v.z, y0: v.y, n: 0, sx: 0, sz: 0, col }; PEOPLE0.push(hit); }
+      hit.sx += v.x; hit.sz += v.z; hit.n++; hit.y0 = Math.min(hit.y0, v.y);
+      hit.x = hit.sx / hit.n; hit.z = hit.sz / hit.n;
+    }
+    for (let i = 0; i < pos.count; i++) pos.setY(i, -500);          // weg damit
+    pos.needsUpdate = true; o.geometry.computeBoundingSphere(); o.geometry.computeBoundingBox();
+  }
+  for (const P of PEOPLE0) { P.base = P.y0 - 0.175; P.happy = false; }
+  const GRID = new Map(), gk = (x, z) => Math.floor(x) + "," + Math.floor(z);
+  for (const P of PEOPLE0) for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { const key = gk(P.x + dx, P.z + dz); if (!GRID.has(key)) GRID.set(key, []); GRID.get(key).push(P); }
+  for (const o of skins) {
+    const pos = o.geometry.attributes.position; let ch = false;
+    const inv = new THREE.Matrix4().copy(o.matrixWorld).invert(), w = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      w.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      for (const P of GRID.get(gk(w.x, w.z)) || []) {
+        const d = Math.hypot(P.x - w.x, P.z - w.z);
+        if (d < 0.5 && w.y > P.base + 0.55 && w.y < P.base + 1.5) {
+          if (w.y > P.base + 1.05 && d > 0.2) P.happy = true;   // Arme hoch
+          w.y = -500; w.applyMatrix4(inv); pos.setXYZ(i, w.x, w.y, w.z); ch = true; break;
+        }
+      }
+    }
+    if (ch) { pos.needsUpdate = true; o.geometry.computeBoundingSphere(); }
+  }
+  for (const o of balls) o.visible = false;
+}
+
+// 2) jede Figur bekommt eine Rolle je nach Ort
+const XMC = [-54, -10], PLAZA = [0, 0], BBC = [info.bb[0], info.bb[2]], FBC = [info.fb[0], info.fb[2]], RINK = [60, -34];
+const near = (P, c, r) => Math.hypot(P.x - c[0], P.z - c[1]) < r;
+const BOOTHS = [];
+for (let k = 0; k < 10; k++) { const a = 2 * Math.PI * k / 10 + 0.31; if (Math.abs(((a + 0.14) + Math.PI) % (2 * Math.PI) - Math.PI) < 0.35) continue; if (Math.abs(((a - 2.36) + Math.PI) % (2 * Math.PI) - Math.PI) < 0.45) continue; BOOTHS.push(a); }
+const MOVERS = [];
+let bbIdx = 0, fbIdx = 0, rinkIdx = 0;
+for (const [k, P] of PEOPLE0.entries()) {
+  const m = makePerson(P.col, P.happy); m.visible = true;
+  const M = { P, m, k };
+  if (near(P, XMC, 8.6)) {                      // Weihnachtsmarkt: von Bude zu Bude, manchmal zum Baum
+    M.kind = "market"; const stops = [];
+    let a = Math.atan2(-(P.z - XMC[1]), P.x - XMC[0]), r = Math.hypot(P.x - XMC[0], P.z - XMC[1]);
+    stops.push([a, r]);
+    for (let j = 1; j < 7; j++) { const h = hsh(k * 13 + j); stops.push(h < 0.7 ? [BOOTHS[Math.floor(hsh(k * 7 + j * 3) * BOOTHS.length)] + (hsh(k + j) - 0.5) * 0.25, 7.6 + hsh(k * 3 + j) * 0.4] : [hsh(k * 5 + j) * Math.PI * 2, 4.3 + hsh(k * 9 + j) * 0.6]); }
+    stops.push([a, r]);
+    const legs = []; let T = 0;
+    for (let j = 0; j < stops.length - 1; j++) {
+      const [a0, r0] = stops[j], [a1r, r1] = stops[j + 1]; let da = a1r - a0; da = Math.atan2(Math.sin(da), Math.cos(da));
+      const L = Math.abs(da) * (r0 + r1) / 2 + Math.abs(r1 - r0) + 0.01, wait = 2.5 + hsh(k * 11 + j) * 4;
+      legs.push({ t0: T, w: wait, d: L / 1.1, a0, da, r0, r1 }); T += wait + L / 1.1;
+    }
+    M.legs = legs; M.T = T; M.off = hsh(k) * T;
+  } else if (near(P, PLAZA, 4.6) && P.base < 1) {  // Rathaus-Platz: rundherum spazieren, manchmal stehen bleiben
+    M.kind = "plaza"; M.a0 = Math.atan2(P.z, P.x); M.r = Math.hypot(P.x, P.z); M.sp = (k % 2 ? 1 : -1) * (0.18 + hsh(k) * 0.1);
+  } else if (near(P, BBC, 3.2)) { M.kind = "bball"; M.role = bbIdx++; }
+  else if (near(P, FBC, 4.2)) { M.kind = "fball"; M.role = fbIdx++; }
+  else if (near(P, RINK, 8)) { M.kind = "rink"; M.role = rinkIdx++; }
+  else { M.kind = "idle"; }
+  MOVERS.push(M);
+}
+{ const fb = MOVERS.filter((M) => M.kind === "fball"); if (fb.length > 1) { fb.sort((a, b) => Math.abs(b.P.x - FBC[0]) - Math.abs(a.P.x - FBC[0])); fb.forEach((M, i) => (M.role = i === 0 ? 1 : 0)); } }
+{ const rk = MOVERS.filter((M) => M.kind === "rink"); if (rk.length) { RINK[0] = rk.reduce((a, M) => a + M.P.x, 0) / rk.length; RINK[1] = rk.reduce((a, M) => a + M.P.z, 0) / rk.length; } }
+// Basketball: echter Ball, Angriff hin und her, Wurf in den Korb
+const bball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), new THREE.MeshStandardMaterial({ color: 0xeb6e1e, roughness: 0.6 }));
+bball.castShadow = true; scene.add(bball);
+const BBY = (MOVERS.find((M) => M.kind === "bball") || { P: { base: 0.06 } }).P.base;
+const bb = (lx, ly, y = 0) => [BBC[0] + lx, BBY + y, BBC[1] - ly];         // Platz-Koordinaten (wie in Blender) -> Welt
+function bballState(t) {
+  const half = 6, ph = ((t % (2 * half)) + 2 * half) % (2 * half), side = ph < half ? 1 : -1, u = ph % half;
+  // Angreifer (a) und Verteidiger (d); Rolle wechselt jede Hälfte
+  const s0 = [-1.8 * side, 0.2 * side], s1 = [1.2 * side, 0.2 * side], hoop = [2.18 * side, 0], grab = [1.9 * side, -0.2 * side];
+  let A, D, ball, jump = 0;
+  if (u < 3) { const k = easeIO(u / 3); A = [s0[0] + (s1[0] - s0[0]) * k, s0[1] + (s1[1] - s0[1]) * k + 0.25 * Math.sin(u * 2)]; ball = [A[0] + 0.25 * side, A[1] - 0.2, 0.15 + Math.abs(Math.sin(u * 7)) * 0.65]; }
+  else if (u < 4) { const k = u - 3; A = s1.slice(); jump = Math.sin(Math.min(1, k * 2) * Math.PI) * 0.35; const q = Math.min(1, Math.max(0, (k - 0.15) / 0.85));
+    ball = [s1[0] + (hoop[0] - s1[0]) * q, s1[1] + (hoop[1] - s1[1]) * q, 1.3 + (1.6 - 1.3) * q + 1.3 * 4 * q * (1 - q)]; }
+  else { const k = (u - 4) / 2; A = [s1[0] - 0.6 * side * easeIO(k), s1[1] + 0.4 * easeIO(k)];
+    const fall = Math.min(1, (u - 4) / 0.6); ball = [hoop[0] + (grab[0] - hoop[0]) * fall, hoop[1] + (grab[1] - hoop[1]) * fall, u - 4 < 0.6 ? 1.5 - 1.35 * fall * fall : 0.15 + Math.abs(Math.sin((u - 4.6) * 6)) * 0.5 * (1 - k)]; }
+  const dk = Math.min(1, u / 6); D = u < 4 ? [A[0] + 0.7 * side, A[1] - 0.4 * side] : [grab[0] + (A[0] - grab[0]) * 0, grab[1]];
+  if (u >= 4) D = [hoop[0] - 0.5 * side + (grab[0] - hoop[0] + 0.5 * side) * Math.min(1, (u - 4) / 0.6), grab[1]];
+  return { A, D, ball, jump, side };
+}
+// dornbernd: macht ab und zu Pause auf seinem Steg (Board weg, hinsetzen, Wasser trinken)
+// Steg (aus Blender): x -5.8..-4.2, z 26.5..31.1, oben y 0.04; Schild bei z 30.4
+const PIER_Y = 0.04;
+const DB = { stand: [-5.0, PIER_Y, 30.8], sit: [-5.0, PIER_Y, 30.98], board: [-4.45, PIER_Y, 30.75], bottle: [-5.5, PIER_Y, 30.9] };
+const bottle = new THREE.Group();
+{ const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.26, 10), new THREE.MeshStandardMaterial({ color: 0x5ab4ff, roughness: 0.15, transparent: true, opacity: 0.85 }));
+  bm.position.y = 0.13; bottle.add(bm);
+  const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.06, 8), new THREE.MeshStandardMaterial({ color: 0xffffff })); cp.position.y = 0.29; bottle.add(cp); }
+bottle.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+scene.add(bottle);
+const rParts = {};
+if (rider) for (const c of rider.children) rParts[c.name] = c;
+const rBase = {}; for (const k in rParts) rBase[k] = { p: rParts[k].position.clone(), q: rParts[k].quaternion.clone() };
+// Board = flache Kiste, Beine/Arme = dünne Zylinder (an der Höhe erkennen)
+let rBoard = null; const rLegs = [], rArms = [];
+for (const k in rParts) {
+  const o = rParts[k]; if (!o.isMesh || !o.geometry) continue;
+  o.geometry.computeBoundingBox(); const sz = o.geometry.boundingBox.getSize(new THREE.Vector3());
+  o.userData.sz = sz;
+  if (sz.y < 0.12 && Math.max(sz.x, sz.z) > 0.8) rBoard = o;
+  else if (o.name.startsWith("cyl") && sz.x < 0.25 && sz.y > 0.15 && sz.y < 0.5) (o.position.y < 0.4 ? rLegs : rArms).push(o);
+}
+const rArmR = rArms.sort((a, b) => b.position.x - a.position.x)[0];   // +x = rechte Hand (Blick nach -z)
+const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), XAX = new THREE.Vector3(1, 0, 0);
+function pivotRot(o, ang, top) {         // Teil um sein oberes (top=1) oder unteres Ende um x drehen
+  const b = rBase[o.name], h = o.userData.sz.y / 2;
+  const piv = b.p.clone().add(new THREE.Vector3(0, top ? h : -h, 0));
+  _q.setFromAxisAngle(XAX, ang);
+  o.position.copy(b.p).sub(piv).applyQuaternion(_q).add(piv);
+  o.quaternion.copy(_q).multiply(b.q);
+}
+let boardLocal = null, boardLean = null;
+if (rBoard) {
+  rBoard.updateMatrix(); boardLocal = rBoard.matrix.clone();
+  scene.attach(rBoard); rBoard.matrixAutoUpdate = false;
+  const sz = rBoard.userData.sz, longZ = sz.z >= sz.x, L = Math.max(sz.x, sz.z) * 1.6;
+  const q = new THREE.Quaternion().setFromAxisAngle(longZ ? XAX : new THREE.Vector3(0, 0, 1), longZ ? Math.PI / 2 - 0.22 : Math.PI / 2 - 0.22);
+  q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI));
+  boardLean = new THREE.Matrix4().compose(new THREE.Vector3(DB.board[0], DB.board[1] + L / 2 * Math.cos(0.22), DB.board[2] - L / 2 * Math.sin(0.22) * 0), q, new THREE.Vector3(1.6, 1.6, 1.6));
+}
+const DB_LAPS = 3, DB_PAUSE = 16, S_PIER = 2 * RIN[0] + 2 * RIN[1] + 2 * RIN[0];   // Ecke vorne am Steg
+function dornS(t) {          // Strecke s(t) mit Pausen
+  const ride = DB_LAPS * PER / 6.0, cyc = ride + DB_PAUSE, n = Math.floor(t / cyc), c = t - n * cyc;
+  if (c < ride) return { s: S_PIER + n * DB_LAPS * PER + DB_LAPS * PER * drive01(c / ride), pause: -1 };
+  return { s: S_PIER + (n + 1) * DB_LAPS * PER, pause: c - ride };
+}
+const lerp = (a, b, k) => a + (b - a) * k, cl01 = (u) => Math.max(0, Math.min(1, u)), ramp = (p, a, b) => smooth((p - a) / (b - a));
+const _m1 = new THREE.Matrix4(), _p1 = new THREE.Vector3(), _q1 = new THREE.Quaternion(), _s1 = new THREE.Vector3(), _p2 = new THREE.Vector3(), _q2 = new THREE.Quaternion(), _s2 = new THREE.Vector3();
+function dornPose(t, ds, st) {           // nach dem normalen Fahren aufrufen; macht die Pause + hält das Board
+  if (!rider) return;
+  for (const k in rParts) if (rParts[k] !== rBoard) { rParts[k].position.copy(rBase[k].p); rParts[k].quaternion.copy(rBase[k].q); }
+  let boardK = 0, holdBottle = 0, armA = 0;
+  const p = ds.pause;
+  if (p >= 0) {
+    const w = B(st.x, st.y, st.z), yaw0 = st.h, yawF = Math.PI;
+    let pos, yaw, legA = 0;
+    if (p < 0.9) {                               // aus dem Wasser auf den Steg hüpfen
+      const k = smooth(p / 0.9);
+      pos = [lerp(w.x, DB.stand[0], k), lerp(w.y, DB.stand[1], k) + 0.7 * Math.sin(Math.PI * k), lerp(w.z, DB.stand[2], k)];
+      let d = yawF - yaw0; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw = yaw0 + d * k;
+    } else if (p > 14.0) {                       // zurück ins Wasser
+      const k = smooth((p - 14.0) / 0.9);
+      if (p > 14.9) pos = [w.x, w.y, w.z];
+      else pos = [lerp(DB.stand[0], w.x, k), lerp(DB.stand[1], w.y, k) + 0.7 * Math.sin(Math.PI * k), lerp(DB.stand[2], w.z, k)];
+      let d = yaw0 - yawF; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw = yawF + d * k;
+    } else {
+      const sitK = ramp(p, 2.2, 3.0) * (1 - ramp(p, 11.6, 12.4));
+      pos = [DB.stand[0], lerp(DB.stand[1], PIER_Y - 0.4, sitK), lerp(DB.stand[2], DB.sit[2], sitK)];
+      yaw = yawF; legA = 1.45 * sitK;
+      // Arm: runter zur Flasche, 2x trinken, Flasche zurück
+      if (p > 3.0 && p < 10.6) {
+        holdBottle = p > 3.6 && p < 10.0 ? 1 : 0;
+        const up1 = ramp(p, 3.8, 4.5) * (1 - ramp(p, 5.7, 6.3)), up2 = ramp(p, 7.0, 7.6) * (1 - ramp(p, 8.8, 9.5));
+        const mid = ramp(p, 3.6, 4.0) * (1 - ramp(p, 9.4, 10.0));
+        armA = 0.9 * mid + 1.65 * Math.max(up1, up2);
+      }
+      // Board weglegen (1.1–2.1) und wieder nehmen (12.6–13.6)
+      boardK = ramp(p, 1.1, 2.1) * (1 - ramp(p, 12.6, 13.6));
+    }
+    rider.position.set(pos[0], pos[1], pos[2]);
+    rider.rotation.set(0, yaw, 0, "YXZ");
+    for (const l of rLegs) pivotRot(l, legA, 1);
+    if (rArmR) pivotRot(rArmR, armA, 1);
+    const inAir = p > 0.25 && p < 14.6;
+    if (spray) spray.visible = false;
+    if (rope) rope.visible = !inAir;
+    if (rParts.cube1352) rParts.cube1352.visible = !inAir;
+  } else { if (rope) rope.visible = true; if (rParts.cube1352) rParts.cube1352.visible = true; }
+  rider.updateMatrixWorld(true);
+  // Board: am Fuß oder angelehnt am Steg
+  if (rBoard) {
+    _m1.multiplyMatrices(rider.matrixWorld, boardLocal);
+    if (boardK > 0) {
+      _m1.decompose(_p1, _q1, _s1); boardLean.decompose(_p2, _q2, _s2);
+      _p1.lerp(_p2, boardK); _p1.y += 0.35 * Math.sin(Math.PI * boardK); _q1.slerp(_q2, boardK);
+      _m1.compose(_p1, _q1, _s1);
+    }
+    rBoard.matrix.copy(_m1); rBoard.matrixWorldNeedsUpdate = true;
+  }
+  // Flasche: auf dem Steg oder in der Hand
+  if (holdBottle && rArmR) {
+    const h = rArmR.userData.sz.y;
+    _v.set(0, -h / 2 - 0.06, 0).applyQuaternion(rArmR.quaternion).add(rArmR.position);
+    rider.localToWorld(_v); bottle.position.copy(_v);
+    bottle.quaternion.copy(rider.quaternion).multiply(_q.setFromAxisAngle(XAX, armA - Math.PI / 2 + (armA > 2 ? 0.6 : 0)));
+    bottle.position.y -= 0.1;
+  } else { bottle.position.set(...DB.bottle); bottle.quaternion.identity(); }
+}
+function animatePeople(t) {
+  for (const M of MOVERS) {
+    const { P, m, k } = M;
+    if (M.kind === "market") {
+      const tt = (((t + M.off) % M.T) + M.T) % M.T; let L = M.legs[0]; for (const q of M.legs) if (q.t0 <= tt) L = q;
+      const u = tt - L.t0, mv = u > L.w ? Math.min(1, (u - L.w) / L.d) : 0, kk = easeIO(mv);
+      const a = L.a0 + L.da * kk, r = L.r0 + (L.r1 - L.r0) * kk, a2 = a + 0.01 * Math.sign(L.da || 1);
+      m.position.set(XMC[0] + r * Math.cos(a), P.base, XMC[1] - r * Math.sin(a));
+      if (u > L.w && mv < 1) { const nx = XMC[0] + (r + (L.r1 - L.r0) * 0.02) * Math.cos(a2), nz = XMC[1] - r * Math.sin(a2); m.rotation.y = Math.atan2(nx - m.position.x, nz - m.position.z); walkAnim(m, t, 1); }
+      else { m.rotation.y = Math.atan2(XMC[0] + 9.2 * Math.cos(a) - m.position.x, XMC[1] - 9.2 * Math.sin(a) - m.position.z) + (r < 5.5 ? Math.PI : 0); walkAnim(m, t, 0); }
+    } else if (M.kind === "plaza") {
+      const cyc = 14 + hsh(k) * 8, c = (t + hsh(k * 3) * cyc) % cyc, go = c < cyc * 0.6;
+      const passed = Math.floor((t + hsh(k * 3) * cyc) / cyc) * cyc * 0.6 + Math.min(c, cyc * 0.6);
+      const a = M.a0 + M.sp * passed;
+      m.position.set(M.r * Math.cos(a), P.base, M.r * Math.sin(a));
+      m.rotation.y = Math.atan2(-Math.sin(a) * Math.sign(M.sp), Math.cos(a) * Math.sign(M.sp)) * -1 + (M.sp > 0 ? 0 : 0);
+      { const d = [-Math.sin(a) * M.sp, Math.cos(a) * M.sp]; m.rotation.y = go ? Math.atan2(d[0], d[1]) : Math.atan2(-m.position.x, -m.position.z); }
+      walkAnim(m, t, go ? 1 : 0);
+    } else if (M.kind === "bball") {
+      const st = bballState(t), me = M.role % 2 === 0 ? (st.side > 0 ? st.A : st.D) : (st.side > 0 ? st.D : st.A);
+      const isA = (M.role % 2 === 0) === (st.side > 0);
+      const prev = m.userData.prev || me; m.userData.prev = me;
+      m.position.set(...bb(me[0], me[1], isA ? st.jump : 0));
+      const hx = st.side * 2.18; m.rotation.y = Math.atan2(BBC[0] + hx - m.position.x, BBC[1] - m.position.z);
+      walkAnim(m, t * 1.4, Math.hypot(me[0] - prev[0], me[1] - prev[1]) > 0.002 ? 1 : 0);
+      if (isA) bball.position.set(...bb(st.ball[0], st.ball[1], st.ball[2]));
+    } else if (M.kind === "fball") {
+      if (M.role === 1) { m.position.set(P.x, P.base, P.z + 0.6 * Math.sin(t * 1.3)); m.rotation.y = Math.PI / 2; walkAnim(m, t, Math.abs(Math.cos(t * 1.3)) > 0.3 ? 1 : 0); }   // Torwart
+      else { const a = t * 0.8; m.position.set(P.x + 1.0 * Math.sin(a), P.base, P.z + 0.7 * Math.sin(2 * a)); m.rotation.y = Math.atan2(Math.cos(a), 1.4 * Math.cos(2 * a)); walkAnim(m, t * 1.3, 1); }
+    } else if (M.kind === "rink") {
+      const kk = M.role, a = t * (0.9 + 0.12 * kk) + kk * 2 * Math.PI / 5, rr = 0.72 + 0.08 * (kk % 2);
+      m.position.set(RINK[0] + 6.6 * rr * Math.cos(a), P.base, RINK[1] - 4.0 * rr * Math.sin(a));
+      m.rotation.y = Math.atan2(-Math.sin(a) * 6.6, -Math.cos(a) * 4.0); walkAnim(m, t * 0.5, 0.4);
+    } else {                    // stehen, schauen sich um, machen mal einen kleinen Schritt
+      const c = (t + hsh(k) * 20) % 20, step = c > 12 && c < 13.5 ? (c - 12) / 1.5 : c >= 13.5 && c < 17 ? 1 : c >= 17 && c < 18.5 ? 1 - (c - 17) / 1.5 : 0;
+      const dir = hsh(k * 5) * Math.PI * 2, moving = (c > 12 && c < 13.5) || (c > 17 && c < 18.5);
+      m.position.set(P.x + Math.sin(dir) * 0.45 * easeIO(step), P.base, P.z + Math.cos(dir) * 0.45 * easeIO(step));
+      m.rotation.y = moving ? dir + (c > 17 ? Math.PI : 0) : hsh(k * 2) * 6.28 + 0.7 * Math.sin(t * 0.4 + k);
+      walkAnim(m, t, moving ? 1 : 0);
+    }
+  }
+}
+
+
+// ---------- Straßen-Graph ----------
 const NODES = [], EDGES = new Map();
 const nodeAt = (p) => { for (let i = 0; i < NODES.length; i++) if (Math.hypot(NODES[i][0] - p[0], NODES[i][2] - p[2]) < 0.05) return i; NODES.push(p.slice()); return NODES.length - 1; };
-const link = (a, b) => { const d = Math.hypot(NODES[a][0] - NODES[b][0], NODES[a][2] - NODES[b][2]); (EDGES.get(a) || EDGES.set(a, []).get(a)).push([b, d]); (EDGES.get(b) || EDGES.set(b, []).get(b)).push([a, d]); };
 const POLY = [];
 for (const r of ROADS) { let prev = null; for (const p of r) { const i = nodeAt(p); if (prev !== null && prev !== i) POLY.push([prev, i]); prev = i; } }
-// Kreuzung Nord-Süd x Ost-West bei (0,0)
-function splitAt(p) {          // Punkt auf die nächste Straße legen und dort einen Knoten einfügen
+function splitAt(p) {          // Punkt auf die nächste Straße legen, dort Knoten einfügen; gibt Knoten + Richtung der Straße
   let best = null;
   POLY.forEach(([a, b], k) => {
     const A = NODES[a], Bq = NODES[b], dx = Bq[0] - A[0], dz = Bq[2] - A[2], L2 = dx * dx + dz * dz;
-    const u = Math.max(0.0, Math.min(1, ((p[0] - A[0]) * dx + (p[2] - A[2]) * dz) / L2));
+    const u = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[2] - A[2]) * dz) / L2));
     const q = [A[0] + dx * u, A[1] + (Bq[1] - A[1]) * u, A[2] + dz * u], d = Math.hypot(q[0] - p[0], q[2] - p[2]);
-    if (!best || d < best.d) best = { k, q, d };
+    if (!best || d < best.d) best = { k, q, d, dir: [dx / Math.sqrt(L2), dz / Math.sqrt(L2)] };
   });
   const [a, b] = POLY[best.k], i = nodeAt(best.q);
-  if (i !== a && i !== b) { POLY.splice(best.k, 1, [a, i], [i, b]); }
-  return i;
+  if (i !== a && i !== b) POLY.splice(best.k, 1, [a, i], [i, b]);
+  return { node: i, dir: best.dir };
 }
+// Parkplätze: am Straßenrand (parallel), jeder Fahrer hat am Ziel seinen eigenen Platz (versetzt) -> nie zwei Autos aufeinander
 const SPOTS = {};
-function spot(name, p, doorPath) {      // Parkplatz am Straßenrand + Fußweg zur Tür
-  const r = splitAt(p), s = nodeAt([p[0], p[1] ?? ROADY, p[2]]);
-  SPOTS[name] = { road: r, node: s, walk: doorPath };
+function spot(name, p, walk, curb = 1.3) {
+  const r0 = splitAt(p), R = NODES[r0.node];
+  let n = [p[0] - R[0], p[2] - R[2]]; const nl = Math.hypot(n[0], n[1]) || 1; n = [n[0] / nl, n[1] / nl];
+  SPOTS[name] = { road: r0.node, dir: r0.dir, n, curb: [R[0] + n[0] * curb, R[1], R[2] + n[1] * curb], walk };
 }
 const H = (x, z) => [x, ROADY, z];
-spot("home_wee", H(1.25, -17), [[4.0, -17.2]]);
-spot("home_noah", H(1.25, -12), [[6.8, -12]]);
-spot("home_vale", H(-1.25, 6.2), [[-2.2, 6.2]]);
-spot("home_lnoz", H(17.6, 1.25), [[18, 2.3]]);
-spot("home_masters", H(-1.25, -51.6), [[-3.0, -51.6]]);
-spot("home_levin", H(-12, -1.25), [[-12, -5.0]]);
-spot("restaurant", H(-18.2, 32.0), [[-21.5, 30.6], [-23.2, 29.9]]);   // Lans Restaurant
-spot("hospital", H(1.25, 14), [[-1.3, 14]]);
-spot("townhall", H(1.25, -5.5), [[0.6, -4.2], [0, -3.3]]);
-spot("police", H(15, 1.25), [[16.6, 6.2]]);
-// 4 Parkplätze auf dem Steg (2 nebeneinander, 2 Reihen), jeder hat seinen eigenen -> nie zwei Autos aufeinander
-const DD = [-0.37, 0.93], DL = [0.93, 0.37];
-const dockSlot = (a, l) => [DOCK[0] + DD[0] * a + DL[0] * l, DOCK[1], DOCK[2] + DD[1] * a + DL[1] * l];
+const DEST = {
+  restaurant: [H(-18.2, 32.0), [[-21.5, 30.6], [-23.2, 29.9]]],
+  hospital: [H(1.3, 14), [[-1.3, 14]]],
+  townhall: [H(1.3, -5.5), [[0.6, -4.2], [0, -3.3]]],
+  police: [H(15, 1.3), [[16.6, 6.2]]],
+};
 const W_COAST = [[-28.6, 55.5], [-23, 58], [-14, 64], [-12, 76], [-11.5, 83]], W_CAFE = [[-28.6, 55.5], [-35, 57.5], [-50, 59.5], [-55.5, 62]];
-const dockNode = nodeAt(DOCK);
-for (const [nm, a, l, w] of [["coaster1", 0.2, -0.72, W_COAST], ["coaster2", 0.2, 0.72, W_COAST], ["coaster3", 2.2, -0.72, W_COAST], ["cafe", 2.2, 0.72, W_CAFE]]) {
-  const s = nodeAt(dockSlot(a, l)); SPOTS[nm] = { road: dockNode, node: s, walk: w };
-}
-for (const [a, b] of POLY) link(a, b);
-for (const k in SPOTS) { const s = SPOTS[k]; if (s.node !== s.road) link(s.node, s.road); }
+const AGENTS = [
+  { home: [H(1.3, -17), [[4.0, -17.2]]], trips: ["restaurant", "townhall"], car: 0xe8323c, shirt: 0x3a7bff, t0: 0 },
+  { home: [H(1.3, -12), [[6.8, -12]]], trips: ["coaster", "hospital"], car: 0x2b6bff, shirt: 0xffd23f, t0: 17 },
+  { home: [H(-1.3, 6.2), [[-2.2, 6.2]]], trips: ["cafe", "police"], car: 0xffd23f, shirt: 0xff3a8c, t0: 33 },
+  { home: [H(17.6, 1.3), [[18, 2.3]]], trips: ["police", "restaurant"], car: 0x7cff6b, shirt: 0x9b4dff, t0: 8 },
+  { home: [H(-1.3, -51.6), [[-3.0, -51.6]]], trips: ["townhall", "coaster"], car: 0xff7a1a, shirt: 0x23d16b, t0: 25 },
+  { home: [H(-12, -1.3), [[-12, -5.0]]], trips: ["coaster", "restaurant"], car: 0xffffff, shirt: 0xff3a2a, t0: 44 },
+];
+// Ski-Insel: Parkplatz am Ende der Brücke (Steg), je Fahrer ein eigener Platz
+const DD = [-0.37, 0.93];
+let dockN = 0;
+AGENTS.forEach((A, ai) => {
+  spot("home" + ai, A.home[0], A.home[1]);
+  const seen = {};
+  for (const d of A.trips) {
+    if (seen[d]) continue; seen[d] = 1;
+    if (d === "coaster" || d === "cafe") {
+      const k = dockN++, R = [-26.85 + DD[0] * (0.6 + 1.0 * (k % 2)), 0, 48.6 + DD[1] * (0.6 + 1.0 * (k % 2))];
+      SPOTS[d + ai] = { road: nodeAt(DOCK), dir: DD, n: [0.93 * (k < 2 ? -1 : 1), 0.37 * (k < 2 ? -1 : 1)], dock: true,
+        curb: [DOCK[0] + DD[0] * (1.4 - 2.0 * (k % 2)) + 0.93 * 0.72 * (k < 2 ? -1 : 1), DOCK[1], DOCK[2] + DD[1] * (1.4 - 2.0 * (k % 2)) + 0.37 * 0.72 * (k < 2 ? -1 : 1)],
+        walk: d === "coaster" ? W_COAST : W_CAFE };
+    } else {
+      const [p, w] = DEST[d], users = AGENTS.filter((B) => B.trips.includes(d)), k = users.indexOf(A);
+      const r0 = splitAt(p), dir = r0.dir, sh = (k - (users.length - 1) / 2) * 2.4;      // Plätze hintereinander am Rand
+      spot(d + ai, [p[0] + dir[0] * sh, p[1], p[2] + dir[1] * sh], w);
+    }
+  }
+});
+for (const [a, b] of POLY) { const d = Math.hypot(NODES[a][0] - NODES[b][0], NODES[a][2] - NODES[b][2]); (EDGES.get(a) || EDGES.set(a, []).get(a)).push([b, d]); (EDGES.get(b) || EDGES.set(b, []).get(b)).push([a, d]); }
 function route(a, b) {          // Dijkstra
   const dist = new Map([[a, 0]]), prev = new Map(), open = new Set([a]);
   while (open.size) {
@@ -847,21 +1233,48 @@ function route(a, b) {          // Dijkstra
     open.delete(u); if (u === b) break;
     for (const [v, w] of EDGES.get(u) || []) { const nd = dist.get(u) + w; if (!dist.has(v) || nd < dist.get(v)) { dist.set(v, nd); prev.set(v, u); open.add(v); } }
   }
-  if (a !== b && !prev.has(b)) return [NODES[a], NODES[b]];      // (sollte nie passieren)
+  if (a !== b && !prev.has(b)) return [NODES[a], NODES[b]];
   const path = [b]; while (path[0] !== a) path.unshift(prev.get(path[0]));
   return path.map((i) => NODES[i]);
 }
-function offsetRight(pts) {     // Rechtsverkehr: 0.45 nach rechts (nicht an den Parkplätzen)
-  return pts.map((p, i) => {
-    if (i === 0 || i === pts.length - 1) return p.slice();
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dz = b[2] - a[2], L = Math.hypot(dx, dz) || 1;
-    return [p[0] - dz / L * 0.45, p[1], p[2] + dx / L * 0.45];
-  });
+const LANE = 0.42;
+function laneAt(p, d) { return [p[0] - d[1] * LANE, p[1], p[2] + d[0] * LANE]; }   // rechte Spur (Fahrtrichtung d)
+function unit(a, b) { const dx = b[0] - a[0], dz = b[2] - a[2], L = Math.hypot(dx, dz) || 1; return [dx / L, dz / L]; }
+const add = (p, d, s, n = [0, 0], m = 0) => [p[0] + d[0] * s + n[0] * m, p[1], p[2] + d[1] * s + n[1] * m];
+function chaikin(pts, it = 3) {          // Ecken rund machen
+  for (let k = 0; k < it; k++) {
+    const o = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      o.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25, a[2] * 0.75 + b[2] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75, a[2] * 0.25 + b[2] * 0.75]);
+    }
+    o.push(pts[pts.length - 1]); pts = o;
+  }
+  return pts;
+}
+// Fahrweg: ausparken (oder im Bogen wenden) -> Straße auf der rechten Spur -> parallel einparken
+function drivePath(A, B, hA) {
+  const c = route(A.road, B.road);
+  if (c.length < 2) c.push(c[0]);
+  const u0 = unit(c[0], c[1]), uE = unit(c[c.length - 2], c[c.length - 1]);
+  const hv = [Math.sin(hA), Math.cos(hA)];
+  const pts = [A.curb];
+  if (hv[0] * u0[0] + hv[1] * u0[1] < -0.2) {             // falsche Richtung: im Bogen wenden
+    pts.push(add(A.curb, hv, 1.0, A.n, -0.4), add(c[0], hv, 1.9), add(laneAt(c[0], u0), u0, 0.6));
+  } else pts.push(add(laneAt(c[0], u0), u0, 1.6));
+  for (let i = 1; i < c.length - 1; i++) { const d1 = unit(c[i - 1], c[i]), d2 = unit(c[i], c[i + 1]); const dm = [d1[0] + d2[0], d1[1] + d2[1]]; const l = Math.hypot(...dm) || 1; pts.push(laneAt(c[i], [dm[0] / l, dm[1] / l])); }
+  const sideOK = (-uE[1]) * B.n[0] + uE[0] * B.n[1] > 0;   // liegt der Parkplatz rechts?
+  const back = B.dock ? 1.2 : 3.2;
+  pts.push(add(laneAt(c[c.length - 1], uE), uE, -back));
+  if (!B.dock) pts.push(add(B.curb, uE, -1.2, B.n, sideOK ? -0.35 : -0.6));
+  pts.push(B.curb, add(B.curb, uE, 0.05));
+  return poly(chaikin(pts, 3));
 }
 function poly(pts) { const c = [0]; for (let i = 1; i < pts.length; i++) c.push(c[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2])); return { pts, c, L: c[c.length - 1] }; }
 function polyAt(P, s) {
-  s = Math.max(0, Math.min(P.L, s)); let i = 1; while (i < P.c.length - 1 && P.c[i] < s) i++;
-  const a = P.pts[i - 1], b = P.pts[i], k = (s - P.c[i - 1]) / ((P.c[i] - P.c[i - 1]) || 1);
+  s = Math.max(0, Math.min(P.L, s));
+  let lo = 1, hi = P.c.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (P.c[m] < s) lo = m + 1; else hi = m; }
+  const i = lo, a = P.pts[i - 1], b = P.pts[i], k = (s - P.c[i - 1]) / ((P.c[i] - P.c[i - 1]) || 1);
   return { p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], h: Math.atan2(b[0] - a[0], b[2] - a[2]) };
 }
 
@@ -877,71 +1290,55 @@ function makeCar(col) {
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   scene.add(g); return g;
 }
-function makePerson(col) {
-  const g = new THREE.Group();
-  const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.38, 3, 8), new THREE.MeshStandardMaterial({ color: col, roughness: 0.6 })); b.position.y = 0.45; g.add(b);
-  const h = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffd9b3 })); h.position.y = 0.92; g.add(h);
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  g.visible = false; scene.add(g); return g;
-}
-const WALK_V = 1.5, DRIVE_V = 6.5;
-const AGENTS = [
-  { home: "home_wee", trips: ["restaurant", "townhall"], car: 0xe8323c, shirt: 0x3a7bff, t0: 0 },
-  { home: "home_noah", trips: ["coaster1", "hospital"], car: 0x2b6bff, shirt: 0xffd23f, t0: 17 },
-  { home: "home_vale", trips: ["cafe", "police"], car: 0xffd23f, shirt: 0xff3a8c, t0: 33 },
-  { home: "home_lnoz", trips: ["police", "restaurant"], car: 0x7cff6b, shirt: 0x9b4dff, t0: 8 },
-  { home: "home_masters", trips: ["townhall", "coaster2"], car: 0xff7a1a, shirt: 0x23d16b, t0: 25 },
-  { home: "home_levin", trips: ["coaster3", "restaurant"], car: 0xffffff, shirt: 0xff3a2a, t0: 44 },
-];
-// Plan pro Person: [Art, Dauer, Daten] -> eine feste Schleife, die sich immer wiederholt
-function walkPoly(spotName, fromCar) {
-  const s = SPOTS[spotName], car = NODES[s.node];
-  const pts = [[car[0] + 0.6, car[1], car[2]], ...s.walk.map(([x, z]) => [x, wy(x, z), z])];
+const WALK_V = 1.4, DRIVE_V = 6.0;
+function wy(x, z) { return (x - SC.x) ** 2 / (43 * 43) + (z - SC.z) ** 2 / (39 * 39) < 0.81 ? 0.66 : 0.06; }   // Ski-Insel liegt höher
+function walkPoly(sp, fromCar) {
+  const car = sp.curb, side = [car[0] + sp.n[0] * 0.65, car[1], car[2] + sp.n[1] * 0.65];   // Tür auf der Gehweg-Seite
+  const pts = [side, ...sp.walk.map(([x, z]) => [x, wy(x, z), z])];
   return poly(fromCar ? pts : pts.slice().reverse());
 }
-function wy(x, z) { return (x - SC.x) ** 2 / (43 * 43) + (z - SC.z) ** 2 / (39 * 39) < 0.81 ? 0.66 : 0.06; }   // Ski-Insel liegt höher
-for (const A of AGENTS) {
-  A.carObj = makeCar(A.car); A.man = makePerson(A.shirt);
-  const plan = []; let at = A.home;
-  for (const dest of A.trips) {
-    for (const [from, to, stay] of [[A.home, dest, 9 + (dest.length % 5)], [dest, A.home, 11]]) {
-      const wOut = walkPoly(from, false);
-      plan.push(["walk", wOut.L / WALK_V, { P: wOut, park: from }]);
-      const dr = poly(offsetRight(route(SPOTS[from].node, SPOTS[to].node)));
-      plan.push(["turn", 0.9, { from, P: dr }]);
-      plan.push(["drive", dr.L / DRIVE_V + 1.2, { P: dr }]);
-      const wIn = walkPoly(to, true);
-      plan.push(["walk", wIn.L / WALK_V, { P: wIn, park: to }]);
-      plan.push(["inside", stay, { park: to }]);
+AGENTS.forEach((A, ai) => {
+  A.carObj = makeCar(A.car); A.man = makePerson(A.shirt, false);
+  const home = "home" + ai, legs = [];
+  for (const d of A.trips) legs.push([home, d + ai, 9 + (d.length % 5)], [d + ai, home, 11]);
+  // Park-Richtung pro Platz: zweimal durchrechnen, damit die erste Fahrt die richtige Startrichtung kennt
+  let park = {}; let plan = [];
+  for (let pass = 0; pass < 2; pass++) {
+    plan = []; const np = {};
+    for (const [from, to, stay] of legs) {
+      const wOut = walkPoly(SPOTS[from], false);
+      plan.push(["walk", wOut.L / WALK_V, { P: wOut, at: from }]);
+      plan.push(["wait", 0.6, { at: from }]);                          // einsteigen
+      const dr = drivePath(SPOTS[from], SPOTS[to], park[from] ?? polyAt(poly([SPOTS[from].curb, add(SPOTS[from].curb, SPOTS[from].dir, 1)]), 0).h);
+      plan.push(["drive", dr.L / DRIVE_V + 1.4, { P: dr }]);
+      np[to] = polyAt(dr, dr.L - 0.01).h;
+      plan.push(["wait", 0.6, { at: to }]);                            // aussteigen
+      const wIn = walkPoly(SPOTS[to], true);
+      plan.push(["walk", wIn.L / WALK_V, { P: wIn, at: to }]);
+      plan.push(["inside", stay, { at: to }]);
     }
+    park = np;
   }
   let T = 0; for (const s of plan) { s.t0 = T; T += s[1]; }
-  A.plan = plan; A.T = T;
-  // Wo steht das Auto, wenn es parkt? (Richtung merken, damit es beim Losfahren wendet)
-  A.parkH = {};
-  for (const s of plan) if (s[0] === "drive") { const e = polyAt(s[2].P, s[2].P.L); A.parkH[plan[plan.indexOf(s) + 1][2].park] = e.h; }
-}
+  A.plan = plan; A.T = T; A.park = park;
+});
 const easeIO = (u) => (u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u));
+function drive01(u) { const r = 0.18, v = 1 / (1 - r); return u < r ? v * u * u / (2 * r) : u > 1 - r ? 1 - v * (1 - u) * (1 - u) / (2 * r) : v * (u - r / 2); }   // sanft anfahren + bremsen
 function animateTraffic(t) {
   for (const A of AGENTS) {
     const tt = (((t + A.t0) % A.T) + A.T) % A.T;
     let i = 0; while (i < A.plan.length - 1 && A.plan[i + 1].t0 <= tt) i++;
     const s = A.plan[i], u = (tt - s.t0) / s[1], car = A.carObj, man = A.man;
-    // wo das Auto gerade parkt (für walk/inside): letzter Halt vor diesem Schritt
-    const parkSpot = s[2].park || s[2].from;
     if (s[0] === "drive") {
-      const P = s[2].P, k = easeIO(Math.min(1, u)), e = polyAt(P, P.L * k), e2 = polyAt(P, Math.min(P.L, P.L * k + 0.6));
-      car.position.set(...e.p); car.rotation.y = Math.atan2(e2.p[0] - e.p[0], e2.p[2] - e.p[2]) || e.h;
+      const P = s[2].P, d = P.L * drive01(Math.min(1, u)), e = polyAt(P, d), e2 = polyAt(P, Math.min(P.L, d + 0.5)), e0 = polyAt(P, Math.max(0, d - 0.5));
+      car.position.set(...e.p); car.rotation.y = Math.atan2(e2.p[0] - e0.p[0], e2.p[2] - e0.p[2]);
       man.visible = false;
     } else {
-      const n = SPOTS[parkSpot].node, p = NODES[n];
-      car.position.set(p[0], p[1], p[2]);
-      let h = A.parkH[parkSpot] ?? 0;
-      if (s[0] === "turn") { const h1 = polyAt(s[2].P, 0.6).h; let d = h1 - h; d = Math.atan2(Math.sin(d), Math.cos(d)); h = h + d * easeIO(u); }
-      car.rotation.y = h;
+      const sp = SPOTS[s[2].at];
+      car.position.set(...sp.curb); car.rotation.y = A.park[s[2].at] ?? 0;
       if (s[0] === "walk") {
         const P = s[2].P, e = polyAt(P, P.L * u);
-        man.visible = true; man.position.set(...e.p); man.position.y += Math.abs(Math.sin(tt * 9)) * 0.06; man.rotation.y = e.h;
+        man.visible = true; man.position.set(...e.p); man.rotation.y = e.h; walkAnim(man, tt, 1);
       } else man.visible = false;        // im Haus / im Auto
     }
   }
@@ -995,7 +1392,7 @@ renderer.setAnimationLoop(() => {
   lastPos.copy(camera.position); lastRot.copy(camera.rotation);
   if (paused && !moved && !dirty) return;
   dirty = false;
-  if (!paused) { animate(t); animateSki(t); animateTraffic(t); updateSnow(dt); }
+  if (!paused) { animate(t); animateSki(t); animateTraffic(t); animatePeople(t); updateSnow(dt); }
   const near = mobile ? 26 : 45;
   for (const o of tagObjs) {
     const d = o.position.distanceTo(camera.position);
