@@ -70,6 +70,7 @@
   #help b { color: var(--gold); }
   .tag { background: rgba(34, 30, 48, 0.86); color: var(--text); padding: 3px 9px; border-radius: 9px; font: 800 13px var(--font-body); white-space: nowrap; }
   .tag.gold { color: var(--gold); }
+  .tag.sale { background: #e8323c; color: #fff; border: 2px solid #fff; }
   #load { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: var(--sky); font: 600 22px var(--font-display); color: var(--text); text-align: center; padding-inline: 16px; }
   #load small { display: block; font: 800 13px var(--font-body); color: var(--text); opacity: 0.85; margin-top: 6px; }
 
@@ -113,17 +114,17 @@
 <body>
 <canvas id="c" aria-label="3D-Welt der Follower-Stadt"></canvas>
 <div id="hud" class="ui">
-  <div class="pill">CITIZENS <b>80</b></div>
+  <div class="pill">CITIZENS <b>81</b></div>
   <div class="pill">MAYORS <b>2</b></div>
-  <div class="pill">CITY FUND <b>181K</b></div>
-  <div class="pill mayor">👑 @collin.halt <b>850K</b></div>
-  <div class="pill mayor">👑 @yourfav_lan12 <b>1.399M</b></div>
+  <div class="pill">CITY FUND <b>43K</b></div>
+  <div class="pill mayor">👑 @collin.halt <b>986K</b></div>
+  <div class="pill mayor">👑 @yourfav_lan12 <b>1.081M</b></div>
   <div class="pill" id="clock" title="Echte Uhrzeit: nachts ist es in der Stadt dunkel">☀️ --:--</div>
   <img id="visits" src="https://hits.sh/hyrovd.github.io/follower-stadt.svg?label=Besucher&amp;color=f5b800&amp;labelColor=22202f&amp;style=flat-square" alt="Besucherzähler" referrerpolicy="no-referrer">
   <button id="pause" type="button" aria-pressed="false">⏸ Pause</button>
   <button id="mode" type="button">📱 Handy</button>
 </div>
-<div id="title" class="ui"><h1>Follower-Stadt</h1><p>Part 13 · @thefolowercity</p></div>
+<div id="title" class="ui"><h1>Follower-Stadt</h1><p>Part 14 · @thefolowercity</p></div>
 <div id="help" class="ui">
   <b>Maus ziehen</b>: umschauen<br>
   <b>Mausrad</b>: vor / zurück · <b>Rechte Maus</b>: schieben<br>
@@ -279,11 +280,13 @@ function resize() {
 addEventListener("resize", resize);
 applyMode();
 
-let info, gltf;
+let info, gltf, skiInfo, skiGltf;
 try {
-  [info, gltf] = await Promise.all([
+  [info, gltf, skiInfo, skiGltf] = await Promise.all([
     fetch("welt.json").then((r) => r.json()),
     (() => { const gl = new GLTFLoader(); const dr = new DRACOLoader(); dr.setDecoderPath("https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/gltf/"); gl.setDRACOLoader(dr); return gl.loadAsync("welt.glb"); })(),
+    fetch("ski.json").then((r) => r.json()),
+    new GLTFLoader().loadAsync("skiinsel.glb"),
   ]);
 } catch (e) {
   document.getElementById("load").innerHTML = "Die Stadt konnte nicht geladen werden.<small>Bitte Seite neu laden.</small>";
@@ -313,7 +316,7 @@ const NI = toB(info.NI), CP = toB(info.CP);
 const tagObjs = [];
 for (const [p, name] of info.tags) {
   const el = document.createElement("div");
-  el.className = "tag" + (name.startsWith("@") || name === "Burj Khalifa" ? " gold" : "");
+  el.className = "tag" + (name === "FOR SALE" ? " sale" : name.startsWith("@") || name === "Burj Khalifa" ? " gold" : "");
   el.textContent = name;
   const o = new CSS2DObject(el);
   o.position.set(p[0], p[1], p[2]);
@@ -432,13 +435,18 @@ function animate(t) {
       rope.scale.set(1, v.length(), 1);
     }
   }
-  if (kid && info.slide.length) {
-    const ph = t % 2.2;
-    kid.visible = ph < 1.5;
-    if (kid.visible) {
-      const n = info.slide.length;
-      const q = info.slide[Math.min(n - 1, Math.floor(n * Math.pow(ph / 1.5, 1.4)))];
-      kid.position.set(q[0], q[1] + 0.05, q[2]);
+  if (kid && info.slide.length) {          // rutschen -> zurücklaufen -> Leiter hoch (verschwindet nie)
+    const ph = t % 4.2, n = info.slide.length, top = info.slide[0], bot = info.slide[n - 1];
+    kid.visible = true;
+    if (ph < 1.5) {
+      const f = (n - 1) * Math.pow(ph / 1.5, 1.4), i = Math.floor(f), k = f - i, a = info.slide[i], b = info.slide[Math.min(n - 1, i + 1)];
+      kid.position.set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k + 0.05, a[2] + (b[2] - a[2]) * k);
+    } else if (ph < 3.4) {
+      const u = (ph - 1.5) / 1.9;
+      kid.position.set(bot[0] + (top[0] - bot[0]) * u, bot[1] + 0.05 + Math.abs(Math.sin(ph * 10)) * 0.04, bot[2] + (top[2] - bot[2]) * u);
+    } else {
+      const u = (ph - 3.4) / 0.8;
+      kid.position.set(top[0], bot[1] + 0.05 + (top[1] - bot[1]) * u, top[2]);
     }
   }
 }
@@ -447,7 +455,7 @@ function animate(t) {
 const GH = toB(info.gh), BAK = toB(info.bakery), BURJ = toB(info.burj);
 const BB = toB(info.bb), FB = toB(info.fb), BS = toB(info.bs), VI = toB(info.villa), GU = toB(info.gu);
 const PLACES = [
-  ["🏙️ Ganze Stadt", gb(40, -40, 110), gb(8, 14, 0)],
+  ["🏙️ Ganze Stadt", new THREE.Vector3(105, 125, 165), new THREE.Vector3(2, 0, 12)],   // Part 14: mit Ski-Insel
   ["🏛️ Rathaus", gb(5, -7, 12), gb(0, 0, 1.5)],
   ["🏝️ Neue Insel", gb(14, 18, 26), B(NI.x, NI.y, 0)],
   ["🏁 Rennstrecke", gb(-4.5, 32.4, 2.6), gb(2.5, 30.6, 0.5)],
@@ -479,7 +487,7 @@ for (const [n, pp, tt] of (info.places11 || []).slice().reverse()) {
   PLACES.splice(1, 0, [n, B(P.x, P.y, P.z), B(T.x, T.y, T.z)]);
 }
 // Part 12 + 13: Park, Kirche, Restaurant, Weihnachtsmarkt, Riesenrad, FOR SALE (ganz vorne)
-for (const key of ["places12", "places13"]) {
+for (const key of ["places12", "places13", "places14"]) {
   for (const [n, pp, tt] of (info[key] || []).slice().reverse()) {
     const P = toB(pp), T = toB(tt);
     PLACES.splice(1, 0, [n, B(P.x, P.y, P.z), B(T.x, T.y, T.z)]);
@@ -489,11 +497,11 @@ const menu = document.getElementById("menu");
 const catsEl = document.getElementById("cats");
 const searchEl = document.getElementById("search");
 const CATS = [
-  ["⭐ Neu", /Weihnacht|Riesenrad|FOR SALE|Stadtpark|Kirche|Restaurant/],
+  ["⭐ Neu", /Ski|Big Air|Funpark|Coaster|Chalets|FOR SALE/],
   ["🏝️ Inseln", /Insel|Ganze Stadt|Winter|Hafen|Jacht|Rennstrecke|Cable|Leuchtturm/],
-  ["👑 Bürgermeister", /Villa|Guard Hill|lan|collin|Restaurant|Kirche|Jacht|Hafen/],
+  ["👑 Bürgermeister", /Villa|Guard Hill|lan|collin|Restaurant|Kirche|Jacht|Hafen|Coaster/],
   ["🏛️ Gebäude", /Rathaus|Krankenhaus|Polizei|Hotel|Mall|Autohaus|Bäckerei|Big Bass|Burj|Kirche|Restaurant/],
-  ["🎡 Freizeit", /Basketball|Fußball|Rennstrecke|Cable|Eisbahn|Stadtpark|Riesenrad|Weihnacht|Baumhaus/],
+  ["🎡 Freizeit", /Basketball|Fußball|Rennstrecke|Cable|Eisbahn|Stadtpark|Riesenrad|Weihnacht|Baumhaus|Ski|Big Air|Funpark|Coaster/],
 ];
 const HOUSE_RX = /Modernes Haus|Stockwerke|guransh|lnozomig|rvnlylvy|Strandhaus|Alamo|Pool-Haus|Baumhaus/;   // nur ueber die Suche
 let cat = -1;
@@ -558,8 +566,9 @@ searchEl.addEventListener("keydown", (e) => {
 });
 searchEl.addEventListener("keyup", (e) => e.stopPropagation());
 renderMenu();
-camera.position.copy(mobile && innerHeight > innerWidth ? gb(22, -52, 120) : PLACES[0][1]);
+camera.position.copy(mobile && innerHeight > innerWidth ? new THREE.Vector3(70, 175, 190) : PLACES[0][1]);
 lookAtPoint(PLACES[0][2]);
+{ const cq = new URLSearchParams(location.search).get("cam"); if (cq) { const v = cq.split(",").map(Number); camera.position.set(v[0], v[1], v[2]); lookAtPoint(new THREE.Vector3(v[3], v[4], v[5])); } }   // Test: ?cam=x,y,z,zx,zy,zz
 
 // ---------- Steuerung: Tastatur (PC) ----------
 const keys = new Set();
@@ -595,7 +604,7 @@ for (const id of ["up", "down"]) {
 
 // ---------- Pause: alles bleibt stehen ----------
 const pauseBtn = document.getElementById("pause");
-let paused = false, simT = 0;
+let paused = false, simT = +(new URLSearchParams(location.search).get("simt") || 0);   // Test: ?simt=40 = Zeit vorspulen
 function setPause(v) {
   paused = v;
   pauseBtn.textContent = paused ? "▶ Weiter" : "⏸ Pause";
@@ -694,6 +703,253 @@ function updateSnow(dt) {
   snow.position.set(Math.round(cp.x / 20) * 20, Math.max(0, cp.y - 30) - ((simT * 4) % SNOW_H), Math.round(cp.z / 20) * 20);
 }
 
+// ---------- PART 14: Ski-Insel (bewegt), Brücke, Straße, Leute fahren irgendwo hin ----------
+// Alles hängt nur von der Zeit t ab: kein Auto und keine Person taucht einfach auf oder verschwindet.
+// Leute steigen aus dem Auto aus, gehen in ein Haus/Laden und kommen später wieder raus.
+const SKI = skiInfo, SC = new THREE.Vector3(...SKI.C);
+const skiRoot = skiGltf.scene;
+skiRoot.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+world.add(skiRoot);
+const chairsSki = [], coastCars = [], skiRiders = [];
+for (let i = 0; i < SKI.chairs.NC; i++) { const o = skiRoot.getObjectByName("chair" + i); if (o) chairsSki.push(o); }
+for (let i = 0; i < 3; i++) { const o = skiRoot.getObjectByName("coastcar" + i); if (o) coastCars.push(o); }
+for (const r of SKI.riders) {
+  const R = skiRoot.getObjectByName(r.name);
+  if (R) { const P = R.getObjectByName("P"), Bd = R.getObjectByName("B"); if (P) P.rotation.order = "YXZ"; skiRiders.push({ ...r, R, Pn: P, Bd }); }
+}
+const lerpA = (arr, f) => { const n = arr.length, i = Math.floor(f) % n, j = (i + 1) % n, k = f - Math.floor(f); return arr[i].map((v, c) => v + (arr[j][c] - v) * k); };
+const lineA = (arr, u) => { const f = Math.max(0, Math.min(arr.length - 1.0001, u * (arr.length - 1))), i = Math.floor(f), k = f - i; return arr[i].map((v, c) => v + (arr[i + 1][c] - v) * k); };
+const _tw = new THREE.Vector3();
+function animateSki(t) {
+  const { up, dn, LYAW, VL, NC } = SKI.chairs;
+  chairsSki.forEach((ch, k) => {
+    const q = (((t * VL + 2 * k / NC) % 2) + 2) % 2, isUp = q < 1, u = isUp ? q : 2 - q;
+    ch.position.set(...lineA(isUp ? up : dn, u)); ch.rotation.y = LYAW + (isUp ? 0 : Math.PI);
+  });
+  coastCars.forEach((car, i) => {
+    const u = ((t * 0.12 - i * 0.025) % 1 + 1) % 1, n = SKI.coaster.length, f = u * n;
+    car.position.set(...lerpA(SKI.coaster, f));
+    _tw.set(...lerpA(SKI.coaster, f + 1)).add(SC); car.lookAt(_tw);
+  });
+  for (const r of skiRiders) {
+    const f = ((((t - r.T0) % r.P) + r.P) % r.P) * 10;
+    const v = lerpA(r.frames, f);
+    r.R.position.set(v[0], v[1], v[2]); r.R.rotation.set(0, v[3], 0);
+    if (r.Pn) { r.Pn.rotation.set(v[4], v[5], v[6]); r.Pn.position.y = v[7]; }
+    if (r.Bd) r.Bd.scale.y = v[8];
+  }
+}
+
+// ---------- Straßen-Netz (three-Koordinaten [x, y, z]) ----------
+const ROADY = 0.07;
+const bridgePts = [];
+{ const a = [-21, 36], b = [-26.6, 48.2];
+  for (let i = 0; i <= 8; i++) { const u = i / 8; bridgePts.push([a[0] + (b[0] - a[0]) * u, 0.12 + 0.5 * u + 0.9 * Math.sin(Math.PI * u), a[1] + (b[1] - a[1]) * u]); }
+  bridgePts[0][1] = ROADY; }
+const DOCK = [-27.6, 0.63, 50.7];
+const ROADS = [
+  [[0, ROADY, -61], [0, ROADY, 0], [0, ROADY, 20.1]],                    // Nord-Süd (über die alte Brücke)
+  [[-20.3, ROADY, 0], [0, ROADY, 0], [20.3, ROADY, 0]],                  // Ost-West (Kreuzung beim Rathaus)
+  [[0, ROADY, 20.1], [-8, ROADY, 26], [-15, ROADY, 31], [-21, ROADY, 36]], // NEU: Straße zur Ski-Brücke
+  [...bridgePts, DOCK],                                                  // NEU: Ski-Brücke + Steg
+];
+// neue Straße + Brücke sichtbar bauen
+{ const roadM = new THREE.MeshStandardMaterial({ color: 0x3b3f52, roughness: 0.9 });
+  const woodM = new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 0.8 });
+  const railM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
+  const lampM = new THREE.MeshStandardMaterial({ color: 0xfff1b0, emissive: 0xfff1b0, emissiveIntensity: 2 });
+  glowMats.push(lampM);
+  const seg = (a, b, w, h, mat, y0 = 0) => {
+    const dx = b[0] - a[0], dz = b[2] - a[2], dy = b[1] - a[1], L = Math.hypot(dx, dz);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, Math.hypot(L, dy) + 0.05), mat);
+    m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - h / 2 + y0, (a[2] + b[2]) / 2);
+    m.rotation.order = "YXZ"; m.rotation.y = Math.atan2(dx, dz); m.rotation.x = -Math.atan2(dy, L);
+    m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
+  };
+  const r = ROADS[2];
+  for (let i = 0; i < r.length - 1; i++) seg(r[i], r[i + 1], 1.68, 0.06, roadM, 0.0);
+  const bp = ROADS[3];
+  for (let i = 0; i < bp.length - 2; i++) {
+    seg(bp[i], bp[i + 1], 2.2, 0.18, woodM, 0.04);
+    const dx = bp[i + 1][0] - bp[i][0], dz = bp[i + 1][2] - bp[i][2], L = Math.hypot(dx, dz), nx = dz / L, nz = -dx / L;
+    for (const s of [-1, 1]) {
+      const o = (p) => [p[0] + nx * s * 1.05, p[1] + 0.45, p[2] + nz * s * 1.05];
+      seg(o(bp[i]), o(bp[i + 1]), 0.08, 0.08, railM);
+      if (i % 2 === 0) { const lp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), lampM); lp.position.set(...o(bp[i])); lp.position.y += 0.15; scene.add(lp); }
+    }
+    if (i > 0) { const p = bp[i], post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, p[1] + 3), woodM); post.position.set(p[0], (p[1] - 3) / 2, p[2]); scene.add(post); }
+  }
+}
+// Bäume auf der Ski-Insel weg, wo jetzt Fußwege sind
+const SKI_WALK = [[-27.6, 50.7], [-28.6, 55.5], [-23, 58], [-14, 64], [-12, 76], [-11.5, 83], [-28.6, 55.5], [-35, 57.5], [-50, 59.5], [-55.5, 62]];
+skiRoot.traverse((o) => {
+  if (!o.isInstancedMesh) return;
+  const M = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+  for (let i = 0; i < o.count; i++) {
+    o.getMatrixAt(i, M); M.decompose(p, q, s);
+    const x = p.x + SC.x, z = p.z + SC.z;
+    let near = false;
+    for (let k = 0; k < SKI_WALK.length - 1; k++) { const a = SKI_WALK[k], b = SKI_WALK[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz; const u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / L2)); if (Math.hypot(x - a[0] - dx * u, z - a[1] - dz * u) < 2.2) near = true; }
+    if (near) { s.setScalar(0.0001); M.compose(p, q, s); o.setMatrixAt(i, M); }
+  }
+  o.instanceMatrix.needsUpdate = true;
+});
+
+// Graph: Knoten = Punkte, Kanten = Straßenstücke; Parkplätze hängen mit kurzem Stück an der nächsten Straße
+const NODES = [], EDGES = new Map();
+const nodeAt = (p) => { for (let i = 0; i < NODES.length; i++) if (Math.hypot(NODES[i][0] - p[0], NODES[i][2] - p[2]) < 0.05) return i; NODES.push(p.slice()); return NODES.length - 1; };
+const link = (a, b) => { const d = Math.hypot(NODES[a][0] - NODES[b][0], NODES[a][2] - NODES[b][2]); (EDGES.get(a) || EDGES.set(a, []).get(a)).push([b, d]); (EDGES.get(b) || EDGES.set(b, []).get(b)).push([a, d]); };
+const POLY = [];
+for (const r of ROADS) { let prev = null; for (const p of r) { const i = nodeAt(p); if (prev !== null && prev !== i) POLY.push([prev, i]); prev = i; } }
+// Kreuzung Nord-Süd x Ost-West bei (0,0)
+function splitAt(p) {          // Punkt auf die nächste Straße legen und dort einen Knoten einfügen
+  let best = null;
+  POLY.forEach(([a, b], k) => {
+    const A = NODES[a], Bq = NODES[b], dx = Bq[0] - A[0], dz = Bq[2] - A[2], L2 = dx * dx + dz * dz;
+    const u = Math.max(0.0, Math.min(1, ((p[0] - A[0]) * dx + (p[2] - A[2]) * dz) / L2));
+    const q = [A[0] + dx * u, A[1] + (Bq[1] - A[1]) * u, A[2] + dz * u], d = Math.hypot(q[0] - p[0], q[2] - p[2]);
+    if (!best || d < best.d) best = { k, q, d };
+  });
+  const [a, b] = POLY[best.k], i = nodeAt(best.q);
+  if (i !== a && i !== b) { POLY.splice(best.k, 1, [a, i], [i, b]); }
+  return i;
+}
+const SPOTS = {};
+function spot(name, p, doorPath) {      // Parkplatz am Straßenrand + Fußweg zur Tür
+  const r = splitAt(p), s = nodeAt([p[0], p[1] ?? ROADY, p[2]]);
+  SPOTS[name] = { road: r, node: s, walk: doorPath };
+}
+const H = (x, z) => [x, ROADY, z];
+spot("home_wee", H(1.25, -17), [[4.0, -17.2]]);
+spot("home_noah", H(1.25, -12), [[6.8, -12]]);
+spot("home_vale", H(-1.25, 6.2), [[-2.2, 6.2]]);
+spot("home_lnoz", H(17.6, 1.25), [[18, 2.3]]);
+spot("home_masters", H(-1.25, -51.6), [[-3.0, -51.6]]);
+spot("home_levin", H(-12, -1.25), [[-12, -5.0]]);
+spot("restaurant", H(-18.2, 32.0), [[-21.5, 30.6], [-23.2, 29.9]]);   // Lans Restaurant
+spot("hospital", H(1.25, 14), [[-1.3, 14]]);
+spot("townhall", H(1.25, -5.5), [[0.6, -4.2], [0, -3.3]]);
+spot("police", H(15, 1.25), [[16.6, 6.2]]);
+// 4 Parkplätze auf dem Steg (2 nebeneinander, 2 Reihen), jeder hat seinen eigenen -> nie zwei Autos aufeinander
+const DD = [-0.37, 0.93], DL = [0.93, 0.37];
+const dockSlot = (a, l) => [DOCK[0] + DD[0] * a + DL[0] * l, DOCK[1], DOCK[2] + DD[1] * a + DL[1] * l];
+const W_COAST = [[-28.6, 55.5], [-23, 58], [-14, 64], [-12, 76], [-11.5, 83]], W_CAFE = [[-28.6, 55.5], [-35, 57.5], [-50, 59.5], [-55.5, 62]];
+const dockNode = nodeAt(DOCK);
+for (const [nm, a, l, w] of [["coaster1", 0.2, -0.72, W_COAST], ["coaster2", 0.2, 0.72, W_COAST], ["coaster3", 2.2, -0.72, W_COAST], ["cafe", 2.2, 0.72, W_CAFE]]) {
+  const s = nodeAt(dockSlot(a, l)); SPOTS[nm] = { road: dockNode, node: s, walk: w };
+}
+for (const [a, b] of POLY) link(a, b);
+for (const k in SPOTS) { const s = SPOTS[k]; if (s.node !== s.road) link(s.node, s.road); }
+function route(a, b) {          // Dijkstra
+  const dist = new Map([[a, 0]]), prev = new Map(), open = new Set([a]);
+  while (open.size) {
+    let u = null; for (const x of open) if (u === null || dist.get(x) < dist.get(u)) u = x;
+    open.delete(u); if (u === b) break;
+    for (const [v, w] of EDGES.get(u) || []) { const nd = dist.get(u) + w; if (!dist.has(v) || nd < dist.get(v)) { dist.set(v, nd); prev.set(v, u); open.add(v); } }
+  }
+  if (a !== b && !prev.has(b)) return [NODES[a], NODES[b]];      // (sollte nie passieren)
+  const path = [b]; while (path[0] !== a) path.unshift(prev.get(path[0]));
+  return path.map((i) => NODES[i]);
+}
+function offsetRight(pts) {     // Rechtsverkehr: 0.45 nach rechts (nicht an den Parkplätzen)
+  return pts.map((p, i) => {
+    if (i === 0 || i === pts.length - 1) return p.slice();
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dz = b[2] - a[2], L = Math.hypot(dx, dz) || 1;
+    return [p[0] - dz / L * 0.45, p[1], p[2] + dx / L * 0.45];
+  });
+}
+function poly(pts) { const c = [0]; for (let i = 1; i < pts.length; i++) c.push(c[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2])); return { pts, c, L: c[c.length - 1] }; }
+function polyAt(P, s) {
+  s = Math.max(0, Math.min(P.L, s)); let i = 1; while (i < P.c.length - 1 && P.c[i] < s) i++;
+  const a = P.pts[i - 1], b = P.pts[i], k = (s - P.c[i - 1]) / ((P.c[i] - P.c[i - 1]) || 1);
+  return { p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], h: Math.atan2(b[0] - a[0], b[2] - a[2]) };
+}
+
+// ---------- Autos + Leute ----------
+function makeCar(col) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.42, 1.8), new THREE.MeshStandardMaterial({ color: col, roughness: 0.4 })); body.position.y = 0.36; g.add(body);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.36, 0.95), new THREE.MeshStandardMaterial({ color: 0xdfe8ff, roughness: 0.2 })); cab.position.set(0, 0.75, -0.1); g.add(cab);
+  const wM = new THREE.MeshStandardMaterial({ color: 0x222222 });
+  for (const x of [-0.45, 0.45]) for (const z of [-0.6, 0.6]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.12, 10), wM); w.rotation.z = Math.PI / 2; w.position.set(x, 0.17, z); g.add(w); }
+  const lM = new THREE.MeshStandardMaterial({ color: 0xfff6c0, emissive: 0xfff6c0, emissiveIntensity: 1.5 }); glowMats.push(lM);
+  for (const x of [-0.3, 0.3]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.04), lM); l.position.set(x, 0.4, 0.91); g.add(l); }
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  scene.add(g); return g;
+}
+function makePerson(col) {
+  const g = new THREE.Group();
+  const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.38, 3, 8), new THREE.MeshStandardMaterial({ color: col, roughness: 0.6 })); b.position.y = 0.45; g.add(b);
+  const h = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffd9b3 })); h.position.y = 0.92; g.add(h);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.visible = false; scene.add(g); return g;
+}
+const WALK_V = 1.5, DRIVE_V = 6.5;
+const AGENTS = [
+  { home: "home_wee", trips: ["restaurant", "townhall"], car: 0xe8323c, shirt: 0x3a7bff, t0: 0 },
+  { home: "home_noah", trips: ["coaster1", "hospital"], car: 0x2b6bff, shirt: 0xffd23f, t0: 17 },
+  { home: "home_vale", trips: ["cafe", "police"], car: 0xffd23f, shirt: 0xff3a8c, t0: 33 },
+  { home: "home_lnoz", trips: ["police", "restaurant"], car: 0x7cff6b, shirt: 0x9b4dff, t0: 8 },
+  { home: "home_masters", trips: ["townhall", "coaster2"], car: 0xff7a1a, shirt: 0x23d16b, t0: 25 },
+  { home: "home_levin", trips: ["coaster3", "restaurant"], car: 0xffffff, shirt: 0xff3a2a, t0: 44 },
+];
+// Plan pro Person: [Art, Dauer, Daten] -> eine feste Schleife, die sich immer wiederholt
+function walkPoly(spotName, fromCar) {
+  const s = SPOTS[spotName], car = NODES[s.node];
+  const pts = [[car[0] + 0.6, car[1], car[2]], ...s.walk.map(([x, z]) => [x, wy(x, z), z])];
+  return poly(fromCar ? pts : pts.slice().reverse());
+}
+function wy(x, z) { return (x - SC.x) ** 2 / (43 * 43) + (z - SC.z) ** 2 / (39 * 39) < 0.81 ? 0.66 : 0.06; }   // Ski-Insel liegt höher
+for (const A of AGENTS) {
+  A.carObj = makeCar(A.car); A.man = makePerson(A.shirt);
+  const plan = []; let at = A.home;
+  for (const dest of A.trips) {
+    for (const [from, to, stay] of [[A.home, dest, 9 + (dest.length % 5)], [dest, A.home, 11]]) {
+      const wOut = walkPoly(from, false);
+      plan.push(["walk", wOut.L / WALK_V, { P: wOut, park: from }]);
+      const dr = poly(offsetRight(route(SPOTS[from].node, SPOTS[to].node)));
+      plan.push(["turn", 0.9, { from, P: dr }]);
+      plan.push(["drive", dr.L / DRIVE_V + 1.2, { P: dr }]);
+      const wIn = walkPoly(to, true);
+      plan.push(["walk", wIn.L / WALK_V, { P: wIn, park: to }]);
+      plan.push(["inside", stay, { park: to }]);
+    }
+  }
+  let T = 0; for (const s of plan) { s.t0 = T; T += s[1]; }
+  A.plan = plan; A.T = T;
+  // Wo steht das Auto, wenn es parkt? (Richtung merken, damit es beim Losfahren wendet)
+  A.parkH = {};
+  for (const s of plan) if (s[0] === "drive") { const e = polyAt(s[2].P, s[2].P.L); A.parkH[plan[plan.indexOf(s) + 1][2].park] = e.h; }
+}
+const easeIO = (u) => (u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u));
+function animateTraffic(t) {
+  for (const A of AGENTS) {
+    const tt = (((t + A.t0) % A.T) + A.T) % A.T;
+    let i = 0; while (i < A.plan.length - 1 && A.plan[i + 1].t0 <= tt) i++;
+    const s = A.plan[i], u = (tt - s.t0) / s[1], car = A.carObj, man = A.man;
+    // wo das Auto gerade parkt (für walk/inside): letzter Halt vor diesem Schritt
+    const parkSpot = s[2].park || s[2].from;
+    if (s[0] === "drive") {
+      const P = s[2].P, k = easeIO(Math.min(1, u)), e = polyAt(P, P.L * k), e2 = polyAt(P, Math.min(P.L, P.L * k + 0.6));
+      car.position.set(...e.p); car.rotation.y = Math.atan2(e2.p[0] - e.p[0], e2.p[2] - e.p[2]) || e.h;
+      man.visible = false;
+    } else {
+      const n = SPOTS[parkSpot].node, p = NODES[n];
+      car.position.set(p[0], p[1], p[2]);
+      let h = A.parkH[parkSpot] ?? 0;
+      if (s[0] === "turn") { const h1 = polyAt(s[2].P, 0.6).h; let d = h1 - h; d = Math.atan2(Math.sin(d), Math.cos(d)); h = h + d * easeIO(u); }
+      car.rotation.y = h;
+      if (s[0] === "walk") {
+        const P = s[2].P, e = polyAt(P, P.L * u);
+        man.visible = true; man.position.set(...e.p); man.position.y += Math.abs(Math.sin(tt * 9)) * 0.06; man.rotation.y = e.h;
+      } else man.visible = false;        // im Haus / im Auto
+    }
+  }
+}
+
+skiRoot.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.05 && !glowMats.includes(m)) glowMats.push(m); });
+updateTime();
+
 // ---------- Schleife ----------
 const clock = new THREE.Clock();
 const lastPos = new THREE.Vector3(), lastRot = new THREE.Euler();
@@ -739,7 +995,7 @@ renderer.setAnimationLoop(() => {
   lastPos.copy(camera.position); lastRot.copy(camera.rotation);
   if (paused && !moved && !dirty) return;
   dirty = false;
-  if (!paused) { animate(t); updateSnow(dt); }
+  if (!paused) { animate(t); animateSki(t); animateTraffic(t); updateSnow(dt); }
   const near = mobile ? 26 : 45;
   for (const o of tagObjs) {
     const d = o.position.distanceTo(camera.position);
